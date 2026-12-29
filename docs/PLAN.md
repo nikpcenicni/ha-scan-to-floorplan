@@ -3,15 +3,16 @@
 Scan a home with an iPhone, tag its lights, and get a detailed Home Assistant (HA)
 dashboard floor plan in which each light glows with its real state, brightness and colour.
 
-Status: main decisions agreed (section 10). Nothing is built yet. Items marked **[verify]** have not been
+Status: main decisions agreed (section 10). Phase 0a, the lighting demo, is built and awaiting a check on real tablets. Items marked **[verify]** have not been
 confirmed against documentation or a device.
 
 ## 1. Recommendation in brief
 
 1. **Capture natively on iOS with RoomPlan** (iOS 17+, LiDAR devices). It gives walls, doors,
    windows and furniture boxes as structured data, not just a mesh.
-2. **Pre-render the house, one image layer per light,** and have a dashboard card mix the layers
-   live. This gives ray-traced quality on a cheap wall tablet.
+2. **Pre-render the light, one layer per lamp,** onto a 3D model of the house, and have a dashboard
+   card mix the layers live. This gives ray-traced lighting in a view that can be rotated, without
+   the tablet doing any ray tracing.
 3. **Ship a small HA integration that includes the card,** so publishing is one tap in the app,
    with no YAML or file copying.
 4. **Make a versioned "scene package" the contract** between scanner, renderer and card. Android
@@ -45,7 +46,8 @@ cheaper than this project.
 4. **Tag lights in AR:** aim at a fixture, tap, choose the entity. "Blink it" toggles the real
    light to confirm. RoomPlan does not identify light fixtures, so this step is required.
 5. **Review:** fix walls, doors, room names and materials.
-6. **Choose views:** angled cutaway, flat top-down, or both, for each storey.
+6. **Choose views:** the rotatable 3D model, which includes the angled cutaway and the plan from
+   above, and optionally fixed images.
 7. **Render and publish:** the card appears in HA. Remapping an entity later needs no re-render.
 8. **Come back later:** open a saved scan to add a view, change a material or move a light, then
    re-render only what changed. No rescanning.
@@ -106,20 +108,35 @@ Light adds linearly, so each fixture can be rendered once at full white and comb
 pixel = tonemap( ambient(sun) + Σ on[i] × brightness[i] × colour[i] × layer[i] )
 ```
 
-- **Layers per view:** night ambient, daylight, and one per light including its bounces and shadows.
+- **Layers:** night ambient, daylight, and one per light including its bounces and shadows.
 - Mix in **linear colour space in WebGL**. CSS blending of stacked images, the common community
-  method, is only an approximation where lights overlap. Keep it as a fallback.
+  method, is only an approximation where lights overlap.
 - Store a per-layer exposure scale so 8-bit images keep detail in dim areas.
-- **Memory is the main constraint.** Thirty uncropped 1920×1080 layers need about 250 MB of GPU
-  memory. Store light layers at half resolution (about 62 MB) and crop each to its lit area.
 - **Fixture types:** ceiling, recessed spot, pendant, table/floor lamp, strip. Each has a preset
   beam shape and height.
-- **Trade-off:** the camera angle is fixed per rendered view, and moving a wall or light means
-  re-rendering (not rescanning; see 4.7).
-- **Views:** the angled cutaway comes first and the flat top-down later. A view is just a camera
-  preset plus cutaway rules in the scene data, so adding one doesn't change the renderer or the
-  card. Each view adds roughly one full set of layers in render time and storage. The card loads
-  only the view on screen, so extra views don't add GPU memory.
+
+There are two places to put the layers, and the demo has both:
+
+| | On the 3D model's surfaces (lightmaps) | As images from one angle |
+|---|---|---|
+| Angles | Any, including from above, from one bake | One per bake |
+| Cost while nothing changes but the angle | One textured draw, however many lights | Not possible |
+| Reflections and shine | None: only matte light is stored | Yes |
+| Fine detail | Limited by texture size, about 2 cm for light in the sample | Limited by image size |
+| Layer size | 1024×1024 for the sample | About 1400×1000 for the sample |
+
+**Lightmaps are the main approach**, because the view needs to rotate. Images stay as an option for
+comparison until the tablet check decides whether they are worth keeping.
+
+- **Walls in the way** fade out as the view turns, and cut edges are covered. The rule is geometric
+  (is there a room behind this wall?), so scanned homes need no manual setup. Objects hung on a
+  wall hide with it, so the scanner must record what is wall-mounted.
+- **Memory is the main constraint.** Each 1024×1024 light layer takes about 4 MB, so 30 lights need
+  about 130 MB. Cropping images to the lit area turned out to save little: light reaches most of an
+  open-plan space. If tablets struggle, use smaller lightmaps for distant or dim lights.
+- **Texture detail is shared across a whole storey**, so large homes get blurrier. Next steps are
+  repeating material textures for floors and walls, and one texture set per room.
+- Moving a wall or light means re-rendering (not rescanning; see 4.7).
 
 ### 4.4 Where rendering runs
 
@@ -152,13 +169,13 @@ Both read the same scene format.
 home.scene/
   manifest.json      schema version, units (metres), floors, views, layer index
   scene.json         walls, openings, rooms, objects, lights (position, type, entity_id)
-  model.glb          geometry and materials
-  views/<floor>/<view>/{night,day,light-<id>}.webp
+  views/<view>/      model.bin, color.webp and {night,day,light-<id>}.webp
 ```
 
 - Defined by a JSON Schema with shared test fixtures for Swift, Python and TypeScript.
 - Entity mapping stays separate from the images, so renames never force a re-render.
-- `model.glb` leaves room for an optional real-time 3D view.
+- `model.bin` is plain vertex and index data, which the card loads without a 3D library. Consider
+  GLB before Phase 1 if other tools should read it.
 - **Raw photos are never put in the package.** They live in the scan archive.
 - `manifest.json` lists whichever views exist, so a home can publish one, the other or both, and
   the card offers a switch only when there is a choice.
@@ -181,7 +198,8 @@ home.scan/
 | Change | Re-rendered |
 |---|---|
 | Entity mapping, name | Nothing |
-| Add the top-down view | That view only |
+| View angle, including from above | Nothing |
+| Add a fixed image | That image only |
 | Move or change one light | That light's layer in each selected view, plus others if its fixture is visible or casts shadows |
 | Wall, furniture or material | All layers for that storey |
 
@@ -212,7 +230,7 @@ Each phase ends with something to judge before continuing.
 | **0a. Look** | Hand-made two-room scene, Blender bake, WebGL card | Five lights dim and change colour smoothly on a low-end Android tablet and an iPad, and you'd want it on your wall |
 | **0b. Capture** | Throwaway iOS app: three rooms, merge, frames with poses, one tagged light | Rooms align, frames arrive during a scan, tag lands within ~10 cm |
 | **1. End to end** | Schema v1, real app with one storey, level 1 detail, AR tagging, scan archive with export; Blender on a computer, angled view; integration and card | Your own floor is live in HA from a real scan without hand-editing files, and can be re-rendered from the saved scan |
-| **2. Phone only** | Metal renderer, one-tap publish, review and correction tools, flat top-down view, view selection, partial re-render | Someone else completes it with no computer and no help, then adds the second view later without rescanning |
+| **2. Phone only** | Metal renderer, one-tap publish, review and correction tools, partial re-render | Someone else completes it with no computer and no help, then changes a material later without rescanning |
 | **3. Detail** | Matched materials, better furniture, multiple storeys, daylight that follows the sun | Visitors recognise the rooms |
 | **4. Release** | TestFlight, HACS listing, App Store, more entity types | Several homes of different shapes scan successfully |
 | **5. Android** | See below | — |
@@ -247,8 +265,7 @@ The schema, card and integration carry over unchanged. The capture app and rende
 
 ## 9. Not in v1
 
-Cloud accounts, live camera feeds in the scene, people tracking, Gaussian splats, free-orbit 3D,
-non-LiDAR iPhones.
+Cloud accounts, live camera feeds in the scene, people tracking, Gaussian splats, non-LiDAR iPhones.
 
 ## 10. Decisions
 
@@ -256,13 +273,12 @@ non-LiDAR iPhones.
 |---|---|
 | Hardware | LiDAR device and a Mac with Xcode are available |
 | Audience | Own house first, with possible public release. Avoid anything specific to one home |
-| Views | Angled cutaway first, flat top-down later; user picks which to render |
+| Views | Rotatable 3D, opening at the angled cutaway, with a button for the plan from above |
 | Re-rendering | From a saved scan, at any time |
 | Dashboard devices | Low-end Android tablets and iPads |
 | Open source? | **Open.** Suggested: schema, card and integration open; app undecided. Needed before Phase 4 |
 
 ## 11. Next step
 
-Phase 0a: write schema v1, one sample home, the Blender bake script and a minimal card with a demo
-page that has sliders in place of a real HA connection. Angled view only, but with views as data from
-the start so that top-down needs no redesign.
+Open the demo on a low-end Android tablet and an iPad, run its tablet check, and decide whether the
+look is worth continuing. Then Phase 0b, the capture test, on the Mac and a LiDAR iPhone.
