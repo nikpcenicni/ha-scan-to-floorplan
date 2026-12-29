@@ -12,18 +12,16 @@ final class ScanModel: NSObject, ObservableObject {
     @Published private(set) var capture = Capture()
     @Published private(set) var liveFrames = 0
     @Published private(set) var message: String?
+    @Published private(set) var takingPhoto = false
 
     let folder: URL
     /// Owns the AR session. Nothing else may draw from it, or the scan can lose its camera picture.
     let captureView = RoomCaptureView(frame: UIScreen.main.bounds)
-    /// Shown between rooms, for aiming at lights.
-    let aimView = AimView()
 
     private var session: ARSession { captureView.captureSession.arSession }
     private let log = Logger(subsystem: "io.github.nikpcenicni.capturetest", category: "scan")
     private let photos: PhotoSaver
     private var rooms: [CapturedRoom] = []
-    private var anchors: [UUID: ARAnchor] = [:]
     private var roomAnchors: [Int: ARAnchor] = [:]
     private var sharpPhotoTaken = false
     private var timer: Timer?
@@ -71,11 +69,16 @@ final class ScanModel: NSObject, ObservableObject {
     func finishAll() async {
         phase = .merging
         if let frame = session.currentFrame {
-            updateTags(frame)
             for (room, anchor) in roomAnchors {
                 guard let now = frame.anchors.first(where: { $0.identifier == anchor.identifier }) else { continue }
                 capture.rooms[room].toFinal = (now.transform * anchor.transform.inverse).columnList
             }
+        }
+        // Tags move with their room. In a real scan, anchors on tags came apart from it by metres.
+        for index in capture.tags.indices {
+            guard let transform = capture.transform(ofRoom: capture.tags[index].room) else { continue }
+            let moved = transform * SIMD4(capture.tags[index].position, 1)
+            capture.tags[index].finalPosition = SIMD3(moved.x, moved.y, moved.z)
         }
         await saveMap()
         shutDown()
@@ -116,10 +119,6 @@ final class ScanModel: NSObject, ObservableObject {
             capture.pathRooms = (capture.pathRooms ?? []) + [room]
             noteTemperature()
         }
-        if phase == .between {
-            updateTags(frame)
-            aimView.show(frame, tags: capture.tags.map(\.best))
-        }
         guard phase == .scanning else { return }
         if capture.rooms[room].frames % 300 == 0 {
             log.notice("Frame \(self.capture.rooms[self.room].frames), tracking \(String(describing: frame.camera.trackingState))")
@@ -134,11 +133,14 @@ final class ScanModel: NSObject, ObservableObject {
     }
 
     func takeSharpPhoto() {
+        guard !takingPhoto else { return }
+        takingPhoto = true
         sharpPhotoTaken = true
         capture.highResolutionAttempts += 1
         session.captureHighResolutionFrame { [weak self] frame, error in
             Task { @MainActor in
                 guard let self else { return }
+                self.takingPhoto = false
                 if let frame { self.store(frame, highResolution: true) }
                 if let error { self.capture.highResolutionError = error.localizedDescription }
                 self.message = frame.map { "Photo: \(Int($0.camera.imageResolution.width)) × \(Int($0.camera.imageResolution.height))" } ?? "Photo failed"
@@ -160,35 +162,33 @@ final class ScanModel: NSObject, ObservableObject {
 
     // MARK: Lights
 
-    var lightNames: [String] {
-        capture.tags.map(\.name).reduce(into: []) { names, name in if !names.contains(name) { names.append(name) } }
-    }
+    /// Only this room's lights. Positions can't be compared across rooms until the test is finished.
+    var lightsHere: [String] { names(capture.tags.filter { $0.room == room }) }
 
-    /// Anchors follow ARKit's corrections and RoomPlan's changes of zero point. Raw positions don't.
-    private func updateTags(_ frame: ARFrame) {
-        let now = Dictionary(frame.anchors.map { ($0.identifier, $0.transform.position) }) { first, _ in first }
-        for index in capture.tags.indices {
-            if let id = anchors[capture.tags[index].id]?.identifier, let position = now[id], position != capture.tags[index].finalPosition {
-                capture.tags[index].finalPosition = position
-            }
-        }
+    private func names(_ tags: [Tag]) -> [String] {
+        tags.map(\.name).reduce(into: []) { names, name in if !names.contains(name) { names.append(name) } }
     }
 
     /// Marks whatever is in the middle of the screen: a new light, or another try at an earlier one.
+    /// Only while scanning, because the position can jump once a room's scan has ended.
     func tag(again earlier: String? = nil) {
-        let name = earlier ?? "Light \(lightNames.count + 1)"
+        guard phase == .scanning, Date().timeIntervalSince(roomStarted) > 1 else { return }
+        let name = earlier ?? "Light \(names(capture.tags).count + 1)"
         guard let frame = session.currentFrame, let hit = aim(frame) else {
             message = "Couldn't measure that. Move closer, or aim at the edge of the fitting."
             return
         }
-        updateTags(frame)
+        guard case .normal = frame.camera.trackingState else {
+            message = "Hold steady for a moment, then try again."
+            return
+        }
         let camera = frame.camera.transform.position
-        let tag = Tag(name: name, room: room, method: hit.method, distance: simd_distance(camera, hit.point), position: hit.point)
-        var place = matrix_identity_float4x4
-        place.columns.3 = SIMD4(hit.point, 1)
-        let anchor = ARAnchor(name: name, transform: place)
-        session.add(anchor: anchor)
-        anchors[tag.id] = anchor
+        let earlierCameras = capture.tags.filter { $0.name == name }.compactMap(\.camera)
+        guard earlierCameras.allSatisfy({ simd_distance($0, camera) > 0.5 }) else {
+            message = "Move at least half a metre from where you tagged \(name) before."
+            return
+        }
+        let tag = Tag(name: name, room: room, method: hit.method, distance: simd_distance(camera, hit.point), position: hit.point, camera: camera)
         capture.tags.append(tag)
 
         let spread = Analysis.tagSpreads(capture.tags)[name].map { ", \(Analysis.cm($0)) from the earlier tag" } ?? ""
@@ -210,16 +210,6 @@ final class ScanModel: NSObject, ObservableObject {
             allowing: .estimatedPlane, alignment: .any
         )
         return session.raycast(query).first.map { ($0.worldTransform.position, "surface") }
-    }
-
-    /// RoomPlan chooses the session's settings, which may not include depth. Asking for it without
-    /// resetting keeps the same coordinates.
-    private func enableDepth() {
-        guard session.currentFrame?.sceneDepth == nil,
-              ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth),
-              let configuration = session.configuration?.copy() as? ARWorldTrackingConfiguration else { return }
-        configuration.frameSemantics.insert(.sceneDepth)
-        session.run(configuration)
     }
 
     // MARK: Saving
@@ -248,7 +238,6 @@ final class ScanModel: NSObject, ObservableObject {
             session.add(anchor: anchor)
             roomAnchors[room] = anchor
         }
-        enableDepth()
         // After every room, so that a crash costs one room at most.
         saveCapture()
         phase = .between
@@ -291,47 +280,6 @@ final class ScanModel: NSObject, ObservableObject {
 extension ScanModel: RoomCaptureSessionDelegate {
     nonisolated func captureSession(_ session: RoomCaptureSession, didEndWith data: CapturedRoomData, error: (any Error)?) {
         Task { @MainActor in await roomEnded(data, error) }
-    }
-}
-
-/// The camera picture with a dot on each tag. Drawn by hand from frames, so that it leaves the
-/// session alone. Fills the view, which keeps the middle of the picture in the middle of the screen.
-final class AimView: UIView {
-    private let context = CIContext()
-    private let dots = CAShapeLayer()
-
-    init() {
-        super.init(frame: .zero)
-        backgroundColor = .black
-        clipsToBounds = true
-        layer.contentsGravity = .resizeAspectFill
-        dots.fillColor = UIColor.systemOrange.cgColor
-        layer.addSublayer(dots)
-    }
-
-    required init?(coder: NSCoder) { fatalError("Not used") }
-
-    func show(_ frame: ARFrame, tags: [SIMD3<Float>]) {
-        guard let orientation = window?.windowScene?.interfaceOrientation else { return }
-        // The sensor's own picture is landscape.
-        let turn: CGImagePropertyOrientation = switch orientation {
-        case .landscapeRight: .up
-        case .landscapeLeft: .down
-        case .portraitUpsideDown: .left
-        default: .right
-        }
-        let picture = CIImage(cvPixelBuffer: frame.capturedImage).oriented(turn).transformed(by: .init(scaleX: 0.5, y: 0.5))
-        let path = UIBezierPath()
-        let toCamera = frame.camera.transform.inverse
-        for tag in tags where (toCamera * SIMD4(tag, 1)).z < 0 {
-            let point = frame.camera.projectPoint(tag, orientation: orientation, viewportSize: bounds.size)
-            path.append(UIBezierPath(ovalIn: CGRect(x: point.x - 7, y: point.y - 7, width: 14, height: 14)))
-        }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.contents = context.createCGImage(picture, from: picture.extent)
-        dots.path = path.cgPath
-        CATransaction.commit()
     }
 }
 

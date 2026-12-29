@@ -68,6 +68,16 @@ check(Analysis.merge(home).verdict == .fail, "many unmatched walls fail, even if
 home.rooms[0].toFinal = placed(0, 0, turn: 90)
 check(near(home.alignedWalls[0].end.x, 0) && near(abs(home.alignedWalls[0].end.y), 4), "a room's walls turn with it")
 
+func photo(_ width: Int, _ height: Int, sharp: Bool) -> Photo {
+    Photo(file: "", room: 0, time: 0, transform: [], intrinsics: [], width: width, height: height, exposure: 0, lux: nil, highResolution: sharp)
+}
+var pictures = Capture()
+pictures.highResolutionAttempts = 1
+pictures.photos = [photo(1920, 1440, sharp: false), photo(2016, 1512, sharp: true)]
+check(Analysis.highResolution(pictures).verdict == .fail, "a photo barely larger than a frame is not sharper")
+pictures.photos[1] = photo(4032, 3024, sharp: true)
+check(Analysis.highResolution(pictures).verdict == .pass, "a 12 megapixel photo is sharper")
+
 let copy = try JSONDecoder().decode(Capture.self, from: JSONEncoder().encode(capture))
 check(copy.tags.count == 2 && copy.rooms.count == 3, "a capture survives saving")
 

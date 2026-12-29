@@ -19,11 +19,10 @@ Needs Xcode 16 or later and an iPhone Pro or iPad Pro with LiDAR, on iOS 17 or l
 
 ## Run the test
 
-1. Press **Start test** and scan a room for at least 10 seconds. A sharp photo is taken by itself.
-2. Press **Finish room**. Aim the cross at a light and press **Tag new light**.
-3. Walk to the next room without closing the app, and press **Scan next room**. Do three rooms.
-4. Go back to the first light, stand somewhere else, aim at the same point, and choose it under
-   **Check again**.
+1. Press **Start test** and scan a room for at least 10 seconds.
+2. While still scanning, aim the cross at a light and press **Tag new light**.
+3. Move at least half a metre, aim at the same point, and choose that light under **Check again**.
+4. Press **Finish room**. To test merging, press **Scan next room** and do three connected rooms.
 5. Press **Finish test**, then **Share report only**.
 
 The tag check measures how well repeat tags agree. It can't see an error that both tags share.

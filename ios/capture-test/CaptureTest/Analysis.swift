@@ -37,7 +37,8 @@ struct Tag: Codable, Identifiable {
     var method: String
     var distance: Float
     var position: SIMD3<Float>
-    /// Where ARKit thinks the same point is by the end, after correcting its own drift.
+    var camera: SIMD3<Float>?
+    /// The same point after its room is moved to its final place.
     var finalPosition: SIMD3<Float>?
 
     var best: SIMD3<Float> { finalPosition ?? position }
@@ -168,22 +169,29 @@ enum Analysis {
         let question = "Do light tags land within 10 cm?"
         let spreads = tagSpreads(c.tags)
         guard let worst = spreads.values.max() else {
-            return Finding(question: question, verdict: .untested, detail: "Tag a light, then use Check again on it from a different place.")
+            return Finding(question: question, verdict: .untested, detail: "While scanning, tag a light, then use Check again on it from a different place.")
         }
-        let list = spreads.sorted { $0.key < $1.key }.map { "\($0.key): \(cm($0.value))" }.joined(separator: ", ")
-        return Finding(question: question, verdict: worst <= tagLimit ? .pass : .fail, detail: "Distance between repeat tags: \(list).")
+        let list = spreads.sorted { $0.key < $1.key }.map { name, spread in
+            let group = c.tags.filter { $0.name == name }
+            let far = group.map { number(Double($0.distance), 1) }.joined(separator: " and ")
+            return "\(name): \(cm(spread)), from \(far) m away by \(Set(group.map(\.method)).sorted().joined(separator: " and "))"
+        }
+        return Finding(question: question, verdict: worst <= tagLimit ? .pass : .fail, detail: "Distance between repeat tags. " + list.joined(separator: "; ") + ".")
     }
 
     static func highResolution(_ c: Capture) -> Finding {
         let question = "Can sharper photos be taken mid-scan?"
         guard c.highResolutionAttempts > 0 else { return Finding(question: question, verdict: .untested, detail: "Press Photo during a scan.") }
         let taken = c.photos.filter(\.highResolution)
+        let ordinary = c.photos.first { !$0.highResolution }
+        let gain = taken.first.flatMap { sharp in ordinary.map { Double(sharp.width * sharp.height) / Double($0.width * $0.height) } }
         let size = taken.first.map { " at \($0.width) × \($0.height)" } ?? ""
+        let comparison = gain.map { ", \(number($0, 1)) times the pixels of an ordinary frame" } ?? ""
         let error = c.highResolutionError.map { " Last error: \($0)" } ?? ""
         return Finding(
             question: question,
-            verdict: taken.count == c.highResolutionAttempts ? .pass : .fail,
-            detail: "\(taken.count) of \(c.highResolutionAttempts) worked\(size).\(error)"
+            verdict: taken.count == c.highResolutionAttempts && (gain ?? 0) >= 2 ? .pass : .fail,
+            detail: "\(taken.count) of \(c.highResolutionAttempts) worked\(size)\(comparison).\(error)"
         )
     }
 

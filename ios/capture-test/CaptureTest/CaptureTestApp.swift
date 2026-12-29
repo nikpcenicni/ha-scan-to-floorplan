@@ -18,7 +18,7 @@ struct HomeView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Scan three connected rooms without closing the app. After each room, tag its lights. At the end, go back to a light in the first room and use Check again on it from a different spot.")
+                    Text("Scan connected rooms without closing the app. While scanning, aim the cross at a light and tag it. Then move to another spot, aim at the same point, and use Check again.")
                     Button("Start test") { Task { await start() } }.disabled(!RoomCaptureSession.isSupported)
                     if !RoomCaptureSession.isSupported { Text("This device has no LiDAR scanner.").foregroundStyle(.red) }
                     if let problem { Text(problem).foregroundStyle(.red) }
@@ -106,10 +106,9 @@ struct ScanView: View {
     var body: some View {
         ZStack {
             Hosted(view: model.captureView) { if model.capture.rooms.isEmpty { model.startRoom() } }.ignoresSafeArea()
-            if model.phase == .between {
-                Hosted(view: model.aimView).ignoresSafeArea()
+            if model.phase == .scanning {
                 Image(systemName: "plus.viewfinder").font(.system(size: 44)).foregroundStyle(.white).shadow(radius: 3)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea().allowsHitTesting(false)
             }
             if model.phase == .done {
                 NavigationStack {
@@ -148,17 +147,17 @@ struct ScanView: View {
             switch model.phase {
             case .scanning:
                 HStack {
-                    Button("Photo") { model.takeSharpPhoto() }.buttonStyle(.bordered)
+                    Button("Tag new light") { model.tag() }.buttonStyle(.bordered)
+                    Menu("Check again") {
+                        ForEach(model.lightsHere, id: \.self) { name in Button(name) { model.tag(again: name) } }
+                    }
+                    .buttonStyle(.bordered).disabled(model.lightsHere.isEmpty)
+                }
+                HStack {
+                    Button("Photo") { model.takeSharpPhoto() }.buttonStyle(.bordered).disabled(model.takingPhoto)
                     Button("Finish room") { model.finishRoom() }.buttonStyle(.borderedProminent)
                 }
             case .between:
-                HStack {
-                    Button("Tag new light") { model.tag() }.buttonStyle(.bordered)
-                    Menu("Check again") {
-                        ForEach(model.lightNames, id: \.self) { name in Button(name) { model.tag(again: name) } }
-                    }
-                    .buttonStyle(.bordered).disabled(model.lightNames.isEmpty)
-                }
                 HStack {
                     Button("Scan next room") { model.startRoom() }.buttonStyle(.bordered)
                     Button("Finish test") { Task { await model.finishAll() } }.buttonStyle(.borderedProminent)
