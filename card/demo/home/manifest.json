@@ -1,0 +1,790 @@
+{
+  "schemaVersion": 1,
+  "name": "Two-room sample",
+  "floors": [
+    {
+      "id": "ground",
+      "name": "Ground floor",
+      "elevation": 0,
+      "height": 2.5
+    }
+  ],
+  "lights": [
+    {
+      "id": "living_ceiling",
+      "name": "Living room ceiling",
+      "entityId": "light.living_ceiling"
+    },
+    {
+      "id": "floor_lamp",
+      "name": "Floor lamp",
+      "entityId": "light.floor_lamp"
+    },
+    {
+      "id": "tv_strip",
+      "name": "TV backlight",
+      "entityId": "light.tv_strip"
+    },
+    {
+      "id": "dining_pendant",
+      "name": "Dining pendant",
+      "entityId": "light.dining_pendant"
+    },
+    {
+      "id": "counter_strip",
+      "name": "Counter strip",
+      "entityId": "light.counter_strip"
+    }
+  ],
+  "views": [
+    {
+      "id": "orbit",
+      "name": "3D",
+      "floor": "ground",
+      "path": "views/orbit/",
+      "type": "orbit",
+      "azimuth": 28,
+      "elevation": 42,
+      "model": {
+        "file": "model.bin",
+        "vertices": 20734,
+        "indices": 75186
+      },
+      "bounds": [
+        [
+          -0.095,
+          -0.1,
+          -0.095
+        ],
+        [
+          8.695,
+          2.502,
+          4.495
+        ]
+      ],
+      "color": "color.webp",
+      "groups": [
+        {
+          "first": 0,
+          "count": 6
+        },
+        {
+          "first": 6,
+          "count": 6
+        },
+        {
+          "first": 12,
+          "count": 180
+        },
+        {
+          "wall": "north",
+          "first": 192,
+          "count": 120
+        },
+        {
+          "flat": "cap",
+          "unless": "north",
+          "first": 312,
+          "count": 108
+        },
+        {
+          "flat": "cap",
+          "wall": "north",
+          "first": 420,
+          "count": 180
+        },
+        {
+          "flat": "cap",
+          "wall": "west",
+          "unless": "north",
+          "first": 600,
+          "count": 36
+        },
+        {
+          "flat": "cap",
+          "wall": "east",
+          "unless": "north",
+          "first": 636,
+          "count": 36
+        },
+        {
+          "flat": "edge",
+          "first": 672,
+          "count": 36
+        },
+        {
+          "flat": "edge",
+          "wall": "north",
+          "first": 708,
+          "count": 144
+        },
+        {
+          "wall": "north",
+          "first": 852,
+          "count": 150
+        },
+        {
+          "flat": "pane",
+          "wall": "north",
+          "first": 1002,
+          "count": 36
+        },
+        {
+          "first": 1038,
+          "count": 60
+        },
+        {
+          "wall": "west",
+          "first": 1098,
+          "count": 30
+        },
+        {
+          "flat": "cap",
+          "unless": "west",
+          "first": 1128,
+          "count": 36
+        },
+        {
+          "flat": "cap",
+          "wall": "west",
+          "first": 1164,
+          "count": 108
+        },
+        {
+          "flat": "cap",
+          "wall": "north",
+          "unless": "west",
+          "first": 1272,
+          "count": 36
+        },
+        {
+          "flat": "cap",
+          "wall": "south",
+          "unless": "west",
+          "first": 1308,
+          "count": 36
+        },
+        {
+          "flat": "edge",
+          "first": 1344,
+          "count": 36
+        },
+        {
+          "flat": "edge",
+          "wall": "west",
+          "first": 1380,
+          "count": 36
+        },
+        {
+          "first": 1416,
+          "count": 180
+        },
+        {
+          "wall": "south",
+          "first": 1596,
+          "count": 120
+        },
+        {
+          "flat": "cap",
+          "unless": "south",
+          "first": 1716,
+          "count": 108
+        },
+        {
+          "flat": "cap",
+          "wall": "south",
+          "first": 1824,
+          "count": 180
+        },
+        {
+          "flat": "cap",
+          "wall": "west",
+          "unless": "south",
+          "first": 2004,
+          "count": 36
+        },
+        {
+          "flat": "cap",
+          "wall": "east",
+          "unless": "south",
+          "first": 2040,
+          "count": 36
+        },
+        {
+          "flat": "edge",
+          "first": 2076,
+          "count": 36
+        },
+        {
+          "flat": "edge",
+          "wall": "south",
+          "first": 2112,
+          "count": 144
+        },
+        {
+          "wall": "south",
+          "first": 2256,
+          "count": 150
+        },
+        {
+          "flat": "pane",
+          "wall": "south",
+          "first": 2406,
+          "count": 36
+        },
+        {
+          "first": 2442,
+          "count": 150
+        },
+        {
+          "wall": "east",
+          "first": 2592,
+          "count": 90
+        },
+        {
+          "flat": "cap",
+          "unless": "east",
+          "first": 2682,
+          "count": 72
+        },
+        {
+          "flat": "cap",
+          "wall": "east",
+          "first": 2754,
+          "count": 180
+        },
+        {
+          "flat": "cap",
+          "wall": "north",
+          "unless": "east",
+          "first": 2934,
+          "count": 36
+        },
+        {
+          "flat": "cap",
+          "wall": "south",
+          "unless": "east",
+          "first": 2970,
+          "count": 36
+        },
+        {
+          "flat": "edge",
+          "first": 3006,
+          "count": 108
+        },
+        {
+          "flat": "edge",
+          "wall": "east",
+          "first": 3114,
+          "count": 108
+        },
+        {
+          "first": 3222,
+          "count": 30
+        },
+        {
+          "flat": "cap",
+          "unless": "east",
+          "first": 3252,
+          "count": 36
+        },
+        {
+          "wall": "east",
+          "first": 3288,
+          "count": 30
+        },
+        {
+          "first": 3318,
+          "count": 216
+        },
+        {
+          "wall": "divider",
+          "first": 3534,
+          "count": 108
+        },
+        {
+          "flat": "cap",
+          "unless": "divider",
+          "first": 3642,
+          "count": 72
+        },
+        {
+          "flat": "cap",
+          "wall": "divider",
+          "first": 3714,
+          "count": 180
+        },
+        {
+          "flat": "cap",
+          "wall": "north",
+          "unless": "divider",
+          "first": 3894,
+          "count": 36
+        },
+        {
+          "flat": "cap",
+          "wall": "south",
+          "unless": "divider",
+          "first": 3930,
+          "count": 36
+        },
+        {
+          "first": 3966,
+          "count": 36
+        },
+        {
+          "first": 4002,
+          "count": 19680
+        },
+        {
+          "first": 23682,
+          "count": 10056
+        },
+        {
+          "first": 33738,
+          "count": 252
+        },
+        {
+          "first": 33990,
+          "count": 144
+        },
+        {
+          "wall": "west",
+          "first": 34134,
+          "count": 36
+        },
+        {
+          "first": 34170,
+          "count": 23976
+        },
+        {
+          "wall": "north",
+          "first": 58146,
+          "count": 144
+        },
+        {
+          "first": 58290,
+          "count": 396
+        },
+        {
+          "first": 58686,
+          "count": 672
+        },
+        {
+          "first": 59358,
+          "count": 2292
+        },
+        {
+          "wall": "north",
+          "first": 61650,
+          "count": 108
+        },
+        {
+          "first": 61758,
+          "count": 1908
+        },
+        {
+          "first": 63666,
+          "count": 252
+        },
+        {
+          "first": 63918,
+          "count": 1152
+        },
+        {
+          "first": 65070,
+          "count": 1152
+        },
+        {
+          "first": 66222,
+          "count": 1152
+        },
+        {
+          "first": 67374,
+          "count": 1152
+        },
+        {
+          "light": "living_ceiling",
+          "first": 68526,
+          "count": 2292
+        },
+        {
+          "first": 70818,
+          "count": 744
+        },
+        {
+          "light": "floor_lamp",
+          "first": 71562,
+          "count": 288
+        },
+        {
+          "first": 71850,
+          "count": 420
+        },
+        {
+          "light": "dining_pendant",
+          "first": 72270,
+          "count": 2880
+        },
+        {
+          "wall": "north",
+          "light": "counter_strip",
+          "first": 75150,
+          "count": 36
+        }
+      ],
+      "walls": [
+        {
+          "id": "north",
+          "normal": [
+            0.0,
+            1.0
+          ],
+          "rooms": [
+            true,
+            false
+          ]
+        },
+        {
+          "id": "west",
+          "normal": [
+            -1.0,
+            0.0
+          ],
+          "rooms": [
+            false,
+            true
+          ]
+        },
+        {
+          "id": "south",
+          "normal": [
+            0.0,
+            1.0
+          ],
+          "rooms": [
+            false,
+            true
+          ]
+        },
+        {
+          "id": "east",
+          "normal": [
+            -1.0,
+            0.0
+          ],
+          "rooms": [
+            true,
+            false
+          ]
+        },
+        {
+          "id": "divider",
+          "normal": [
+            -1.0,
+            0.0
+          ],
+          "rooms": [
+            true,
+            true
+          ]
+        }
+      ],
+      "flat": {
+        "cap": {
+          "night": [
+            0.055,
+            0.062,
+            0.078
+          ],
+          "day": [
+            0.1,
+            0.11,
+            0.13
+          ]
+        },
+        "edge": {
+          "night": [
+            0.022,
+            0.026,
+            0.035
+          ],
+          "day": [
+            0.045,
+            0.052,
+            0.066
+          ]
+        },
+        "pane": {
+          "night": [
+            0.02,
+            0.03,
+            0.06
+          ],
+          "day": [
+            0.715,
+            0.975,
+            1.3
+          ]
+        }
+      },
+      "night": {
+        "file": "night.webp",
+        "scale": 0.072893,
+        "rect": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "size": [
+          1024,
+          1024
+        ]
+      },
+      "day": {
+        "file": "day.webp",
+        "scale": 5.669421,
+        "rect": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "size": [
+          1024,
+          1024
+        ]
+      },
+      "lights": {
+        "living_ceiling": {
+          "position": [
+            2.5,
+            2.43,
+            2.3
+          ],
+          "file": "light-living_ceiling.webp",
+          "scale": 2.258511,
+          "rect": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "size": [
+            1024,
+            1024
+          ]
+        },
+        "floor_lamp": {
+          "position": [
+            4.4,
+            1.5,
+            0.5
+          ],
+          "file": "light-floor_lamp.webp",
+          "scale": 1.379483,
+          "rect": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "size": [
+            1024,
+            1024
+          ]
+        },
+        "tv_strip": {
+          "position": [
+            0.13,
+            1.14,
+            2.5
+          ],
+          "file": "light-tv_strip.webp",
+          "scale": 5.201294,
+          "rect": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "size": [
+            1024,
+            1024
+          ]
+        },
+        "dining_pendant": {
+          "position": [
+            7.0,
+            1.6,
+            2.55
+          ],
+          "file": "light-dining_pendant.webp",
+          "scale": 2.191972,
+          "rect": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "size": [
+            1024,
+            1024
+          ]
+        },
+        "counter_strip": {
+          "position": [
+            5.75,
+            1.435,
+            0.3
+          ],
+          "file": "light-counter_strip.webp",
+          "scale": 2.454142,
+          "rect": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "size": [
+            1024,
+            1024
+          ]
+        }
+      }
+    },
+    {
+      "id": "angled",
+      "name": "Image",
+      "floor": "ground",
+      "path": "views/angled/",
+      "type": "image",
+      "size": [
+        1400,
+        1028
+      ],
+      "mask": "mask.webp",
+      "night": {
+        "file": "night.webp",
+        "scale": 0.078491,
+        "rect": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "size": [
+          1400,
+          1028
+        ]
+      },
+      "day": {
+        "file": "day.webp",
+        "scale": 1.81209,
+        "rect": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "size": [
+          1400,
+          1028
+        ]
+      },
+      "lights": {
+        "living_ceiling": {
+          "anchor": [
+            0.3321,
+            0.2746
+          ],
+          "file": "light-living_ceiling.webp",
+          "scale": 1.109375,
+          "rect": [
+            0.018571,
+            0.025292,
+            0.954286,
+            0.911479
+          ],
+          "size": [
+            1336,
+            937
+          ]
+        },
+        "floor_lamp": {
+          "anchor": [
+            0.5778,
+            0.3126
+          ],
+          "file": "light-floor_lamp.webp",
+          "scale": 1.963551,
+          "rect": [
+            0.018571,
+            0.025292,
+            0.953571,
+            0.907588
+          ],
+          "size": [
+            1335,
+            933
+          ]
+        },
+        "tv_strip": {
+          "anchor": [
+            0.1358,
+            0.3291
+          ],
+          "file": "light-tv_strip.webp",
+          "scale": 0.157959,
+          "rect": [
+            0.018571,
+            0.025292,
+            0.943571,
+            0.899805
+          ],
+          "size": [
+            1321,
+            925
+          ]
+        },
+        "dining_pendant": {
+          "anchor": [
+            0.7212,
+            0.5692
+          ],
+          "file": "light-dining_pendant.webp",
+          "scale": 0.741699,
+          "rect": [
+            0.018571,
+            0.025292,
+            0.954286,
+            0.912451
+          ],
+          "size": [
+            1336,
+            938
+          ]
+        },
+        "counter_strip": {
+          "anchor": [
+            0.7019,
+            0.3569
+          ],
+          "file": "light-counter_strip.webp",
+          "scale": 1.806641,
+          "rect": [
+            0.018571,
+            0.099222,
+            0.953571,
+            0.835603
+          ],
+          "size": [
+            1335,
+            859
+          ]
+        }
+      }
+    }
+  ]
+}
