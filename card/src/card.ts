@@ -43,10 +43,11 @@ canvas { display: block; width: 100%; height: 100%; }
 .light[aria-pressed="true"]::before { background: var(--glow, #ffd9a0); }
 .light:focus-visible { outline: 2px solid var(--primary-color, #4da3ff); outline-offset: -4px; border-radius: 50%; }
 .light.unavailable { opacity: .45; }
-.views { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; }
+.views { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding: 8px; }
+.views:empty { display: none; }
 canvas:focus-visible { outline: 2px solid var(--primary-color, #4da3ff); outline-offset: -2px; }
-.views button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px; font: inherit; color: #fff; background: rgba(20, 23, 28, .7); }
-.views button[aria-pressed="true"] { background: var(--primary-color, #2f6fb0); }
+.views button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px; font: inherit; color: inherit; background: rgba(127, 140, 145, .18); cursor: pointer; }
+.views button[aria-pressed="true"] { background: var(--primary-color, #2f6fb0); color: var(--text-primary-color, #fff); }
 .message { padding: 24px; }
 .message:empty { display: none; }
 `;

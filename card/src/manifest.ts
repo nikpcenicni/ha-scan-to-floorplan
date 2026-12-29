@@ -36,7 +36,7 @@ export interface Group {
   flat?: FlatKind;
   /** Hidden along with this wall. */
   wall?: string;
-  /** Shown only while this other wall is hidden. */
+  /** Shown only while this wall is hidden. */
   unless?: string;
   /** Glows with this light. */
   light?: string;
