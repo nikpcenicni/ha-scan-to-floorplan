@@ -18,7 +18,7 @@ struct HomeView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Scan connected rooms without closing the app. While scanning, aim the cross at a light and tag it. Then move to another spot, aim at the same point, and use Check again.")
+                    Text("Scan connected rooms without closing the app. While scanning, aim the cross at a light and tag it. Then move to another spot, aim at the same small point, and use Check again.")
                     Button("Start test") { Task { await start() } }.disabled(!RoomCaptureSession.isSupported)
                     if !RoomCaptureSession.isSupported { Text("This device has no LiDAR scanner.").foregroundStyle(.red) }
                     if let problem { Text(problem).foregroundStyle(.red) }

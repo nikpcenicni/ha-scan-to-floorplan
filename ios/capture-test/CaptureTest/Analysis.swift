@@ -22,6 +22,11 @@ extension simd_float4x4 {
         self.init(columns: (SIMD4(v[0..<4]), SIMD4(v[4..<8]), SIMD4(v[8..<12]), SIMD4(v[12..<16])))
     }
 
+    func movePoint(_ p: SIMD3<Float>) -> SIMD3<Float> {
+        let moved = self * SIMD4(p, 1)
+        return [moved.x, moved.y, moved.z]
+    }
+
     /// Moves a point given as `[x, z]`, seen from above.
     func movePlanPoint(_ p: SIMD2<Float>) -> SIMD2<Float> {
         let moved = self * SIMD4(p.x, 0, p.y, 1)
@@ -37,11 +42,43 @@ struct Tag: Codable, Identifiable {
     var method: String
     var distance: Float
     var position: SIMD3<Float>
+    /// Where the phone was. Carried across jumps, like `carried`.
     var camera: SIMD3<Float>?
-    /// The same point after its room is moved to its final place.
+    /// Where ARKit's anchor for this tag is now.
     var finalPosition: SIMD3<Float>?
+    /// `position` carried across every jump by our own reckoning, as a check on the anchor.
+    var carried: SIMD3<Float>?
 
-    var best: SIMD3<Float> { finalPosition ?? position }
+    var best: SIMD3<Float> { finalPosition ?? carried ?? position }
+
+    mutating func carry(by jump: simd_float4x4) {
+        camera = camera.map(jump.movePoint)
+        carried = jump.movePoint(carried ?? position)
+    }
+}
+
+/// Something that happened to tracking, to find out what sets off a jump.
+struct Event: Codable {
+    var time: Double
+    var room: Int
+    var kind: String
+    var detail: String
+    /// For jumps within a room: how far, and the change from old to new coordinates.
+    var metres: Float?
+    var change: [Float]?
+}
+
+enum Jump {
+    /// The change of coordinates between two frames, if the phone can't really have moved that far.
+    /// The phone's own movement is included, which is small because frames are close together.
+    static func between(_ old: simd_float4x4, _ new: simd_float4x4, seconds: Double) -> simd_float4x4? {
+        let seconds = Float(max(seconds, 1.0 / 60))
+        let distance = simd_distance(old.columns.3, new.columns.3)
+        let turn = simd_quatf(old).inverse * simd_quatf(new)
+        let angle = 2 * acos(min(1, abs(turn.real)))
+        guard (distance > 0.15 && distance / seconds > 4) || (angle > 0.15 && angle / seconds > 12) else { return nil }
+        return new * old.inverse
+    }
 }
 
 struct Photo: Codable {
@@ -85,6 +122,7 @@ struct Capture: Codable {
     var hottest = "nominal"
     var path: [SIMD2<Float>] = []
     var pathRooms: [Int]?
+    var events: [Event]?
 
     func transform(ofRoom room: Int) -> simd_float4x4? {
         rooms.indices.contains(room) ? rooms[room].toFinal.flatMap(simd_float4x4.init(columnList:)) : nil
@@ -114,7 +152,7 @@ enum Analysis {
     static let mergeLimit: Float = 0.10
 
     static func findings(_ c: Capture) -> [Finding] {
-        [frames(c), rooms(c), merge(c), tags(c), highResolution(c)]
+        [frames(c), steady(c), rooms(c), merge(c), tags(c), highResolution(c)]
     }
 
     static func frames(_ c: Capture) -> Finding {
@@ -127,6 +165,15 @@ enum Analysis {
             verdict: slowest >= 10 && saved > 0 ? .pass : .fail,
             detail: "At least \(number(slowest, 0)) frames a second in every room. \(saved) photos saved with position."
         )
+    }
+
+    static func steady(_ c: Capture) -> Finding {
+        let question = "Does the position stay steady while scanning?"
+        guard let events = c.events, !c.rooms.isEmpty else { return Finding(question: question, verdict: .untested, detail: "Not recorded.") }
+        let jumps = events.filter { $0.metres != nil }
+        guard !jumps.isEmpty else { return Finding(question: question, verdict: .pass, detail: "No jumps.") }
+        let list = jumps.map { "\(number(Double($0.metres ?? 0), 2)) m in room \($0.room + 1) (\($0.detail))" }
+        return Finding(question: question, verdict: .fail, detail: "\(jumps.count) jumps: " + list.joined(separator: "; ") + ". Tags are carried across them.")
     }
 
     static func rooms(_ c: Capture) -> Finding {
@@ -174,9 +221,11 @@ enum Analysis {
         let list = spreads.sorted { $0.key < $1.key }.map { name, spread in
             let group = c.tags.filter { $0.name == name }
             let far = group.map { number(Double($0.distance), 1) }.joined(separator: " and ")
-            return "\(name): \(cm(spread)), from \(far) m away by \(Set(group.map(\.method)).sorted().joined(separator: " and "))"
+            let carried = widest(group.map { $0.carried ?? $0.position })
+            let aim = aimGap(group).map { " Aim lines pass within \(cm($0))." } ?? ""
+            return "\(name): \(cm(spread)) by anchors, \(cm(carried)) by our own reckoning, from \(far) m away.\(aim)"
         }
-        return Finding(question: question, verdict: worst <= tagLimit ? .pass : .fail, detail: "Distance between repeat tags. " + list.joined(separator: "; ") + ".")
+        return Finding(question: question, verdict: worst <= tagLimit ? .pass : .fail, detail: "Distance between repeat tags. " + list.joined(separator: " "))
     }
 
     static func highResolution(_ c: Capture) -> Finding {
@@ -198,8 +247,29 @@ enum Analysis {
     /// The largest distance between any two tags with the same name, for names used more than once.
     static func tagSpreads(_ tags: [Tag]) -> [String: Float] {
         Dictionary(grouping: tags, by: \.name).filter { $0.value.count > 1 }.mapValues { group in
-            group.flatMap { a in group.map { simd_distance(a.best, $0.best) } }.max() ?? 0
+            widest(group.map(\.best))
         }
+    }
+
+    static func widest(_ points: [SIMD3<Float>]) -> Float {
+        points.flatMap { a in points.map { simd_distance(a, $0) } }.max() ?? 0
+    }
+
+    /// The largest distance by which any two aims miss each other. Small when tags were aimed at one
+    /// thing, even if it is wide and they hit opposite sides of it. Ignores nearly parallel aims.
+    static func aimGap(_ tags: [Tag]) -> Float? {
+        let aims = tags.compactMap { tag in
+            tag.camera.map { (from: $0, along: simd_normalize((tag.carried ?? tag.position) - $0)) }
+        }
+        var gaps: [Float] = []
+        for i in aims.indices {
+            for j in aims.indices where j < i {
+                let across = simd_cross(aims[i].along, aims[j].along)
+                guard simd_length(across) > 0.17 else { continue }
+                gaps.append(abs(simd_dot(aims[i].from - aims[j].from, simd_normalize(across))))
+            }
+        }
+        return gaps.max()
     }
 
     /// How far each wall is from the nearest merged wall that runs alongside it. Nil if there is none.

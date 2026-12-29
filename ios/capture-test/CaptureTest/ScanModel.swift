@@ -9,8 +9,9 @@ final class ScanModel: NSObject, ObservableObject {
     enum Phase: Equatable { case scanning, processing, between, merging, done }
 
     @Published private(set) var phase = Phase.scanning
-    @Published private(set) var capture = Capture()
-    @Published private(set) var liveFrames = 0
+    /// Changes with every frame, so it doesn't redraw the screen by itself. `poll` does, twice a second.
+    private(set) var capture = Capture()
+    private(set) var liveFrames = 0
     @Published private(set) var message: String?
     @Published private(set) var takingPhoto = false
 
@@ -23,6 +24,10 @@ final class ScanModel: NSObject, ObservableObject {
     private let photos: PhotoSaver
     private var rooms: [CapturedRoom] = []
     private var roomAnchors: [Int: ARAnchor] = [:]
+    private var tagAnchors: [UUID: UUID] = [:]
+    private var lastPose: simd_float4x4?
+    private var lastTracking = ""
+    private var lastRedraw = Date.distantPast
     private var sharpPhotoTaken = false
     private var timer: Timer?
     private var roomStarted = Date()
@@ -69,16 +74,11 @@ final class ScanModel: NSObject, ObservableObject {
     func finishAll() async {
         phase = .merging
         if let frame = session.currentFrame {
+            updateTags(frame)
             for (room, anchor) in roomAnchors {
                 guard let now = frame.anchors.first(where: { $0.identifier == anchor.identifier }) else { continue }
                 capture.rooms[room].toFinal = (now.transform * anchor.transform.inverse).columnList
             }
-        }
-        // Tags move with their room. In a real scan, anchors on tags came apart from it by metres.
-        for index in capture.tags.indices {
-            guard let transform = capture.transform(ofRoom: capture.tags[index].room) else { continue }
-            let moved = transform * SIMD4(capture.tags[index].position, 1)
-            capture.tags[index].finalPosition = SIMD3(moved.x, moved.y, moved.z)
         }
         await saveMap()
         shutDown()
@@ -109,7 +109,14 @@ final class ScanModel: NSObject, ObservableObject {
 
     private func poll() {
         guard let frame = session.currentFrame, frame.timestamp != lastFrame else { return }
+        noteTracking(frame, seconds: frame.timestamp - lastFrame)
         lastFrame = frame.timestamp
+        lastPose = frame.camera.transform
+        updateTags(frame)
+        if Date().timeIntervalSince(lastRedraw) > 0.5 {
+            lastRedraw = Date()
+            objectWillChange.send()
+        }
         // For a moment after a room starts, frames can still use the previous room's zero point.
         let settled = phase != .scanning || Date().timeIntervalSince(roomStarted) > 1
         if settled, frame.timestamp - lastPathPoint > 0.25 {
@@ -130,6 +137,37 @@ final class ScanModel: NSObject, ObservableObject {
         if settled, photos.wants(frame) { store(frame, highResolution: false) }
         // One per room without being asked, so the question always gets an answer.
         if !sharpPhotoTaken, capture.rooms[room].seconds > 10 { takeSharpPhoto() }
+    }
+
+    private func noteTracking(_ frame: ARFrame, seconds: Double) {
+        let tracking = switch frame.camera.trackingState {
+        case .normal: "good tracking"
+        case .notAvailable: "no tracking"
+        case .limited(.initializing): "starting"
+        case .limited(.relocalizing): "finding its place again"
+        case .limited(.excessiveMotion): "moving too fast"
+        case .limited(.insufficientFeatures): "too little detail in view"
+        case .limited: "limited tracking"
+        }
+        if tracking != lastTracking {
+            note(Event(time: frame.timestamp, room: room, kind: "tracking", detail: tracking))
+        }
+        if let lastPose, let change = Jump.between(lastPose, frame.camera.transform, seconds: seconds) {
+            // Starting a room moves the zero point on purpose, so that isn't counted as a fault.
+            let starting = phase == .scanning && Date().timeIntervalSince(roomStarted) < 1
+            let distance = simd_distance(lastPose.position, frame.camera.transform.position)
+            let heat = ProcessInfo.processInfo.thermalState.rawValue
+            let detail = "\(lastTracking), then \(tracking); \(Int(seconds * 1000)) ms between frames; heat \(heat); \(phase)"
+            note(Event(time: frame.timestamp, room: room, kind: starting ? "new room" : "jump", detail: detail,
+                       metres: starting ? nil : distance, change: change.columnList))
+            for index in capture.tags.indices { capture.tags[index].carry(by: change) }
+        }
+        lastTracking = tracking
+    }
+
+    private func note(_ event: Event) {
+        log.notice("\(event.kind): \(event.detail) \(event.metres ?? 0) m")
+        capture.events = (capture.events ?? []) + [event]
     }
 
     func takeSharpPhoto() {
@@ -169,8 +207,16 @@ final class ScanModel: NSObject, ObservableObject {
         tags.map(\.name).reduce(into: []) { names, name in if !names.contains(name) { names.append(name) } }
     }
 
+    /// Anchors should follow every change of coordinates. Raw positions don't.
+    private func updateTags(_ frame: ARFrame) {
+        guard !tagAnchors.isEmpty else { return }
+        let now = Dictionary(frame.anchors.map { ($0.identifier, $0.transform.position) }) { first, _ in first }
+        for index in capture.tags.indices {
+            if let position = tagAnchors[capture.tags[index].id].flatMap({ now[$0] }) { capture.tags[index].finalPosition = position }
+        }
+    }
+
     /// Marks whatever is in the middle of the screen: a new light, or another try at an earlier one.
-    /// Only while scanning, because the position can jump once a room's scan has ended.
     func tag(again earlier: String? = nil) {
         guard phase == .scanning, Date().timeIntervalSince(roomStarted) > 1 else { return }
         let name = earlier ?? "Light \(names(capture.tags).count + 1)"
@@ -189,6 +235,11 @@ final class ScanModel: NSObject, ObservableObject {
             return
         }
         let tag = Tag(name: name, room: room, method: hit.method, distance: simd_distance(camera, hit.point), position: hit.point, camera: camera)
+        var place = matrix_identity_float4x4
+        place.columns.3 = SIMD4(hit.point, 1)
+        let anchor = ARAnchor(name: name, transform: place)
+        session.add(anchor: anchor)
+        tagAnchors[tag.id] = anchor.identifier
         capture.tags.append(tag)
 
         let spread = Analysis.tagSpreads(capture.tags)[name].map { ", \(Analysis.cm($0)) from the earlier tag" } ?? ""

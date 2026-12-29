@@ -78,6 +78,29 @@ check(Analysis.highResolution(pictures).verdict == .fail, "a photo barely larger
 pictures.photos[1] = photo(4032, 3024, sharp: true)
 check(Analysis.highResolution(pictures).verdict == .pass, "a 12 megapixel photo is sharper")
 
+func pose(_ x: Float, _ z: Float, turn degrees: Float = 0) -> simd_float4x4 { simd_float4x4(columnList: placed(x, z, turn: degrees))! }
+check(Jump.between(pose(0, 0), pose(0.03, 0, turn: 2), seconds: 1.0 / 60) == nil, "walking is not a jump")
+check(Jump.between(pose(0, 0), pose(0.4, 0), seconds: 0.5) == nil, "a step during a pause is not a jump")
+check(Jump.between(pose(0, 0), pose(0, 0, turn: 24), seconds: 1.0 / 60) != nil, "a sudden turn on the spot is a jump")
+
+// As seen on a real phone: held still on a lamp while the coordinates moved 1.8 m and turned 24 degrees.
+let (before, after) = (pose(1.84, 0.43, turn: 158), pose(3.29, 1.49, turn: 134))
+var lamp = tag("a", 0)
+lamp.position = before.movePoint([0, -0.6, -1.5])
+lamp.camera = before.movePoint([0, 0, 0])
+if let jump = Jump.between(before, after, seconds: 1.0 / 30) {
+    lamp.carry(by: jump)
+    check(simd_distance(lamp.best, after.movePoint([0, -0.6, -1.5])) < 0.001, "a tag is carried across a jump")
+    check(simd_distance(lamp.camera!, after.movePoint([0, 0, 0])) < 0.001, "so is the place it was tagged from")
+} else { check(false, "a 1.8 m jump is noticed") }
+
+func aimed(from camera: SIMD3<Float>, at point: SIMD3<Float>) -> Tag {
+    Tag(name: "a", room: 0, method: "depth", distance: 1, position: point, camera: camera)
+}
+// Opposite sides of a 30 cm lampshade, both aimed at its middle.
+check(near(Analysis.aimGap([aimed(from: [-2, 0, 0], at: [-0.15, 0, 0]), aimed(from: [0, 0, 2], at: [0, 0, 0.15])]), 0), "aims at the middle of a wide lamp meet")
+check(near(Analysis.aimGap([aimed(from: [-2, 0, 0], at: [0, 0, 0]), aimed(from: [0, 0.2, 2], at: [0, 0.2, 0])]), 0.2), "aims at different heights miss")
+
 let copy = try JSONDecoder().decode(Capture.self, from: JSONEncoder().encode(capture))
 check(copy.tags.count == 2 && copy.rooms.count == 3, "a capture survives saving")
 

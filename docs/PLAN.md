@@ -83,9 +83,14 @@ cheaper than this project.
   read the anchors again before saving, and move the room's walls, tags and photos by the
   difference. Merged walls agree with this to 1.8 and 1.4 cm typically, 6.9 cm at most, in two scans
   of three rooms.
-- **Tag lights during the scan, not between rooms.** In the second scan the position jumped after a
-  room had ended, and tags placed around then came apart from their room by metres, even with their
-  own anchors. The cause is unknown.
+- **The position can jump, even during a scan.** Seen with the phone held still: it moved 1.8 m and
+  turned 24° in the coordinates, and everything tagged earlier was left behind. The trigger is not
+  known yet. Notice jumps (a move no hand could make between two frames) and carry earlier tags and
+  photo poses across them. Undoing that jump put two bedside lamps over the bedside tables RoomPlan
+  had found, 16 and 27 cm from the table centres. Whether ARKit's anchors do the same is being tested.
+- **A lamp is wider than the target.** Repeat aims at one bedside lamp then still differed by 28 cm,
+  while the lines of aim passed within 13 cm. Depth stops at the near side of the shade. Consider
+  crossing the lines of two aims, or snapping to furniture and the ceiling.
 - **Photos:** save sharp frames with camera pose and intrinsics. Apple supports passing in your own
   `ARSession` and mentions high-quality image capture. Reading frames during a scan works: 30 a
   second or more on an iPhone 17 Pro, at 1920 × 1440. High-resolution capture also works, but only
@@ -298,5 +303,5 @@ Cloud accounts, live camera feeds in the scene, people tracking, Gaussian splats
 Open the demo on a low-end Android tablet and an iPad, run its tablet check, and decide whether the
 look is worth continuing.
 
-Run the [capture test](../ios/capture-test/README.md) again in one room, tagging a light twice during the scan,
-to settle tagging.
+Run the [capture test](../ios/capture-test/README.md) again in one room, tagging lights twice during the scan,
+to settle tagging and find what sets off the jumps.
