@@ -69,8 +69,34 @@ extension ScanModel: Identifiable {}
 
 struct Hosted: UIViewRepresentable {
     let view: UIView
-    func makeUIView(context: Context) -> UIView { view }
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    /// Called once, when the view is on screen and has a size.
+    var onReady: () -> Void = {}
+
+    func makeUIView(context: Context) -> Container { Container(view, onReady) }
+    func updateUIView(_ container: Container, context: Context) {}
+
+    final class Container: UIView {
+        private let content: UIView
+        private var onReady: (() -> Void)?
+
+        init(_ content: UIView, _ onReady: @escaping () -> Void) {
+            self.content = content
+            self.onReady = onReady
+            super.init(frame: .zero)
+            addSubview(content)
+        }
+
+        required init?(coder: NSCoder) { fatalError("Not used") }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            content.frame = bounds
+            guard window != nil, !bounds.isEmpty, let ready = onReady else { return }
+            onReady = nil
+            // Next turn, because this changes state that the current layout may be reading.
+            DispatchQueue.main.async(execute: ready)
+        }
+    }
 }
 
 struct ScanView: View {
@@ -80,10 +106,11 @@ struct ScanView: View {
 
     var body: some View {
         ZStack {
-            Hosted(view: model.captureView).ignoresSafeArea()
+            Hosted(view: model.captureView) { if model.capture.rooms.isEmpty { model.startRoom() } }.ignoresSafeArea()
             if model.phase == .between {
                 Hosted(view: model.aimView).ignoresSafeArea()
                 Image(systemName: "plus.viewfinder").font(.system(size: 44)).foregroundStyle(.white).shadow(radius: 3)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea()
             }
             if model.phase == .done {
                 NavigationStack {
@@ -103,7 +130,6 @@ struct ScanView: View {
                 .padding()
             }
         }
-        .onAppear { if model.capture.rooms.isEmpty { model.startRoom() } }
         .onDisappear { model.shutDown() }
     }
 

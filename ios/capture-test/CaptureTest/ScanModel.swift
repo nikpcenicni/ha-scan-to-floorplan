@@ -1,5 +1,6 @@
 /// Runs one test: scan rooms in a single AR session, take photos meanwhile, tag lights, merge.
 import ARKit
+import OSLog
 import RoomPlan
 import UIKit
 
@@ -13,11 +14,13 @@ final class ScanModel: NSObject, ObservableObject {
     @Published private(set) var message: String?
 
     let folder: URL
-    let captureView: RoomCaptureView
-    /// Shown between rooms, for aiming at lights. Shares the AR session with `captureView`.
-    let aimView = ARSCNView()
+    /// Owns the AR session. Nothing else may draw from it, or the scan can lose its camera picture.
+    let captureView = RoomCaptureView(frame: UIScreen.main.bounds)
+    /// Shown between rooms, for aiming at lights.
+    let aimView = AimView()
 
-    private let session = ARSession()
+    private var session: ARSession { captureView.captureSession.arSession }
+    private let log = Logger(subsystem: "io.github.nikpcenicni.capturetest", category: "scan")
     private let photos: PhotoSaver
     private var rooms: [CapturedRoom] = []
     private var anchors: [UUID: ARAnchor] = [:]
@@ -32,13 +35,11 @@ final class ScanModel: NSObject, ObservableObject {
 
     init(folder: URL) {
         self.folder = folder
-        captureView = RoomCaptureView(frame: .zero, arSession: session)
         photos = PhotoSaver(folder: folder.appending(path: "photos"))
         super.init()
         capture.device = Self.deviceModel
         capture.system = UIDevice.current.systemVersion
         captureView.captureSession.delegate = self
-        aimView.session = session
     }
 
     // MARK: Steps
@@ -49,6 +50,7 @@ final class ScanModel: NSObject, ObservableObject {
         message = nil
         phase = .scanning
         UIApplication.shared.isIdleTimerDisabled = true
+        log.notice("Starting room \(self.capture.rooms.count), view \(self.captureView.bounds.debugDescription), in window \(self.captureView.window != nil)")
         captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
         guard timer == nil else { return }
         // Polling leaves the session's delegate alone, which RoomPlan may be using itself.
@@ -107,7 +109,11 @@ final class ScanModel: NSObject, ObservableObject {
             capture.path.append([p.x, p.z])
             noteTemperature()
         }
+        if phase == .between { aimView.show(frame, tags: capture.tags.map(\.position)) }
         guard phase == .scanning else { return }
+        if capture.rooms[room].frames % 300 == 0 {
+            log.notice("Frame \(self.capture.rooms[self.room].frames), tracking \(String(describing: frame.camera.trackingState))")
+        }
         capture.rooms[room].frames += 1
         capture.rooms[room].seconds = Date().timeIntervalSince(roomStarted)
         if case .normal = frame.camera.trackingState { capture.rooms[room].goodTracking += 1 }
@@ -156,12 +162,6 @@ final class ScanModel: NSObject, ObservableObject {
         anchors[tag.id] = anchor
         capture.tags.append(tag)
 
-        let dot = SCNNode(geometry: SCNSphere(radius: 0.03))
-        dot.geometry?.firstMaterial?.diffuse.contents = UIColor.systemOrange
-        dot.geometry?.firstMaterial?.lightingModel = .constant
-        dot.simdPosition = hit.point
-        aimView.scene.rootNode.addChildNode(dot)
-
         let spread = Analysis.tagSpreads(capture.tags)[name].map { ", \(Analysis.cm($0)) from the earlier tag" } ?? ""
         message = "\(name): \(Analysis.number(Double(tag.distance), 1)) m away by \(hit.method)\(spread)"
     }
@@ -199,7 +199,10 @@ final class ScanModel: NSObject, ObservableObject {
         // Ending the test also ends the scan, which is not a result.
         guard !stopped else { return }
         phase = .processing
-        if let error { capture.rooms[room].error = String(describing: error) }
+        if let error {
+            log.error("Room ended: \(String(describing: error))")
+            capture.rooms[room].error = String(describing: error)
+        }
         do {
             let result = try await RoomBuilder(options: [.beautifyObjects]).capturedRoom(from: data)
             guard !stopped else { return }
@@ -254,6 +257,47 @@ final class ScanModel: NSObject, ObservableObject {
 extension ScanModel: RoomCaptureSessionDelegate {
     nonisolated func captureSession(_ session: RoomCaptureSession, didEndWith data: CapturedRoomData, error: (any Error)?) {
         Task { @MainActor in await roomEnded(data, error) }
+    }
+}
+
+/// The camera picture with a dot on each tag. Drawn by hand from frames, so that it leaves the
+/// session alone. Fills the view, which keeps the middle of the picture in the middle of the screen.
+final class AimView: UIView {
+    private let context = CIContext()
+    private let dots = CAShapeLayer()
+
+    init() {
+        super.init(frame: .zero)
+        backgroundColor = .black
+        clipsToBounds = true
+        layer.contentsGravity = .resizeAspectFill
+        dots.fillColor = UIColor.systemOrange.cgColor
+        layer.addSublayer(dots)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    func show(_ frame: ARFrame, tags: [SIMD3<Float>]) {
+        guard let orientation = window?.windowScene?.interfaceOrientation else { return }
+        // The sensor's own picture is landscape.
+        let turn: CGImagePropertyOrientation = switch orientation {
+        case .landscapeRight: .up
+        case .landscapeLeft: .down
+        case .portraitUpsideDown: .left
+        default: .right
+        }
+        let picture = CIImage(cvPixelBuffer: frame.capturedImage).oriented(turn).transformed(by: .init(scaleX: 0.5, y: 0.5))
+        let path = UIBezierPath()
+        let toCamera = frame.camera.transform.inverse
+        for tag in tags where (toCamera * SIMD4(tag, 1)).z < 0 {
+            let point = frame.camera.projectPoint(tag, orientation: orientation, viewportSize: bounds.size)
+            path.append(UIBezierPath(ovalIn: CGRect(x: point.x - 7, y: point.y - 7, width: 14, height: 14)))
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contents = context.createCGImage(picture, from: picture.extent)
+        dots.path = path.cgPath
+        CATransaction.commit()
     }
 }
 
