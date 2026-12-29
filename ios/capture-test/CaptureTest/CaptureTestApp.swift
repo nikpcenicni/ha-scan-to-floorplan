@@ -18,7 +18,7 @@ struct HomeView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Scan three connected rooms without closing the app. Tag one light after the first room, then tag it again at the end from a different spot.")
+                    Text("Scan three connected rooms without closing the app. After each room, tag its lights. At the end, go back to a light in the first room and use Check again on it from a different spot.")
                     Button("Start test") { Task { await start() } }.disabled(!RoomCaptureSession.isSupported)
                     if !RoomCaptureSession.isSupported { Text("This device has no LiDAR scanner.").foregroundStyle(.red) }
                     if let problem { Text(problem).foregroundStyle(.red) }
@@ -102,7 +102,6 @@ struct Hosted: UIViewRepresentable {
 struct ScanView: View {
     @ObservedObject var model: ScanModel
     @Environment(\.dismiss) private var dismiss
-    @State private var light = "Light A"
 
     var body: some View {
         ZStack {
@@ -153,8 +152,13 @@ struct ScanView: View {
                     Button("Finish room") { model.finishRoom() }.buttonStyle(.borderedProminent)
                 }
             case .between:
-                Picker("Light", selection: $light) { ForEach(["Light A", "Light B", "Light C"], id: \.self) { Text($0) } }.pickerStyle(.segmented)
-                Button("Tag \(light) at the cross") { model.tag(light) }.buttonStyle(.bordered)
+                HStack {
+                    Button("Tag new light") { model.tag() }.buttonStyle(.bordered)
+                    Menu("Check again") {
+                        ForEach(model.lightNames, id: \.self) { name in Button(name) { model.tag(again: name) } }
+                    }
+                    .buttonStyle(.bordered).disabled(model.lightNames.isEmpty)
+                }
                 HStack {
                     Button("Scan next room") { model.startRoom() }.buttonStyle(.bordered)
                     Button("Finish test") { Task { await model.finishAll() } }.buttonStyle(.borderedProminent)
@@ -233,7 +237,8 @@ struct PlanView: View {
 
     var body: some View {
         Canvas { context, size in
-            let points = (capture.roomWalls + capture.mergedWalls).flatMap { [$0.start, $0.end] } + capture.path
+            let (walls, path) = (capture.alignedWalls, capture.alignedPath)
+            let points = (walls + capture.mergedWalls).flatMap { [$0.start, $0.end] } + path
             guard let first = points.first else { return }
             let low = points.reduce(first) { simd_min($0, $1) }
             let high = points.reduce(first) { simd_max($0, $1) }
@@ -244,8 +249,8 @@ struct PlanView: View {
                 context.stroke(Path { $0.move(to: place(wall.start)); $0.addLine(to: place(wall.end)) }, with: .color(color), lineWidth: width)
             }
             capture.mergedWalls.forEach { line($0, .gray.opacity(0.45), 8) }
-            context.stroke(Path { $0.addLines(capture.path.map(place)) }, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-            capture.roomWalls.forEach { line($0, colors[$0.room % colors.count], 2.5) }
+            context.stroke(Path { $0.addLines(path.map(place)) }, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            walls.forEach { line($0, colors[$0.room % colors.count], 2.5) }
             for tag in capture.tags {
                 let p = place([tag.best.x, tag.best.z])
                 context.fill(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(.orange))

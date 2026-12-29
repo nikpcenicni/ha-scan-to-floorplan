@@ -4,7 +4,7 @@ A throwaway iOS app for Phase 0b of the [plan](../../docs/PLAN.md). It answers f
 the real app is designed:
 
 1. Do camera frames arrive while RoomPlan is scanning?
-2. Do three rooms scanned in one session share one position?
+2. Can three rooms scanned in one session be lined up?
 3. Does merging them keep the walls in place?
 4. Do two tags of the same light, from different places, land within 10 cm?
 5. Can sharper photos be taken during a scan?
@@ -19,10 +19,11 @@ Needs Xcode 16 or later and an iPhone Pro or iPad Pro with LiDAR, on iOS 17 or l
 
 ## Run the test
 
-1. Press **Start test** and scan a room. Press **Photo** once or twice while scanning.
-2. Press **Finish room**. Aim the cross at a light and tag it as Light A.
+1. Press **Start test** and scan a room for at least 10 seconds. A sharp photo is taken by itself.
+2. Press **Finish room**. Aim the cross at a light and press **Tag new light**.
 3. Walk to the next room without closing the app, and press **Scan next room**. Do three rooms.
-4. Go back to the first light, stand somewhere else, and tag it as Light A again.
+4. Go back to the first light, stand somewhere else, aim at the same point, and choose it under
+   **Check again**.
 5. Press **Finish test**, then **Share report only**.
 
 The tag check measures how well repeat tags agree. It can't see an error that both tags share.

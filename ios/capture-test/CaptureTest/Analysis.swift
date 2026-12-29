@@ -10,6 +10,23 @@ struct Wall: Codable {
     var center: SIMD2<Float> { (start + end) / 2 }
     var length: Float { simd_distance(start, end) }
     var direction: SIMD2<Float> { length > 0 ? (end - start) / length : [1, 0] }
+
+    func moved(by transform: simd_float4x4) -> Wall {
+        Wall(room: room, start: transform.movePlanPoint(start), end: transform.movePlanPoint(end))
+    }
+}
+
+extension simd_float4x4 {
+    init?(columnList v: [Float]) {
+        guard v.count == 16 else { return nil }
+        self.init(columns: (SIMD4(v[0..<4]), SIMD4(v[4..<8]), SIMD4(v[8..<12]), SIMD4(v[12..<16])))
+    }
+
+    /// Moves a point given as `[x, z]`, seen from above.
+    func movePlanPoint(_ p: SIMD2<Float>) -> SIMD2<Float> {
+        let moved = self * SIMD4(p.x, 0, p.y, 1)
+        return [moved.x, moved.z]
+    }
 }
 
 /// One aim at a light. Aiming twice at the same light, from different places, shows the error.
@@ -46,6 +63,9 @@ struct RoomStats: Codable {
     var goodTracking = 0
     var error: String?
     var mapBytes: Int?
+    /// RoomPlan starts each room at a new zero point. This moves the room to where it is by the end,
+    /// which is also where merging puts it. Applies to the room's walls, photos and path.
+    var toFinal: [Float]?
 
     var framesPerSecond: Double { seconds > 0 ? Double(frames) / seconds : 0 }
 }
@@ -63,6 +83,20 @@ struct Capture: Codable {
     var highResolutionError: String?
     var hottest = "nominal"
     var path: [SIMD2<Float>] = []
+    var pathRooms: [Int]?
+
+    func transform(ofRoom room: Int) -> simd_float4x4? {
+        rooms.indices.contains(room) ? rooms[room].toFinal.flatMap(simd_float4x4.init(columnList:)) : nil
+    }
+
+    var alignedWalls: [Wall] { roomWalls.map { $0.moved(by: transform(ofRoom: $0.room) ?? matrix_identity_float4x4) } }
+
+    var alignedPath: [SIMD2<Float>] {
+        guard let pathRooms, pathRooms.count == path.count else { return path }
+        return zip(path, pathRooms).map { (transform(ofRoom: $1) ?? matrix_identity_float4x4).movePlanPoint($0) }
+    }
+
+    var isAligned: Bool { rooms.indices.allSatisfy { transform(ofRoom: $0) != nil } }
 }
 
 enum Verdict: String, Codable { case pass, fail, untested }
@@ -95,13 +129,15 @@ enum Analysis {
     }
 
     static func rooms(_ c: Capture) -> Finding {
-        let question = "Do three rooms share one position?"
+        let question = "Can three rooms be lined up?"
         let scanned = c.rooms.count
         let failed = c.rooms.compactMap(\.error)
         let total = c.rooms.map(\.frames).reduce(0, +)
         let good = total > 0 ? 100 * Double(c.rooms.map(\.goodTracking).reduce(0, +)) / Double(total) : 0
         var detail = "\(scanned) of 3 rooms. Tracking was good \(number(good, 0))% of the time."
-        if let turn = largestTurn(c.roomWalls) { detail += " Rooms are turned up to \(number(Double(turn), 1))° against each other." }
+        let shifts = c.rooms.indices.compactMap { c.transform(ofRoom: $0) }.map { simd_length(SIMD2($0.columns.3.x, $0.columns.3.z)) }
+        if let shift = shifts.max() { detail += " Corrected zero points up to \(number(Double(shift), 1)) m apart." }
+        if let turn = largestTurn(c.alignedWalls) { detail += " Rooms are turned up to \(number(Double(turn), 1))° against each other." }
         if !failed.isEmpty { detail += " Errors: " + failed.joined(separator: "; ") }
         let verdict: Verdict = !failed.isEmpty ? .fail : scanned >= 3 ? .pass : .untested
         return Finding(question: question, verdict: verdict, detail: detail + " Check the drawing: walls should line up.")
@@ -110,7 +146,10 @@ enum Analysis {
     static func merge(_ c: Capture) -> Finding {
         let question = "Does merging keep rooms in place?"
         if let error = c.mergeError { return Finding(question: question, verdict: .fail, detail: "Merging failed: \(error)") }
-        let moves = displacements(from: c.roomWalls, to: c.mergedWalls)
+        guard c.isAligned else {
+            return Finding(question: question, verdict: .untested, detail: "This test did not record how the rooms' zero points relate.")
+        }
+        let moves = displacements(from: c.alignedWalls, to: c.mergedWalls)
         guard c.rooms.count > 1, !moves.isEmpty else {
             return Finding(question: question, verdict: .untested, detail: "Needs at least two rooms.")
         }
@@ -120,7 +159,7 @@ enum Analysis {
         let median = found[found.count / 2]
         return Finding(
             question: question,
-            verdict: median <= mergeLimit ? .pass : .fail,
+            verdict: median <= mergeLimit && missing * 4 <= moves.count ? .pass : .fail,
             detail: "Walls moved \(cm(median)) typically, \(cm(found.last!)) at most. \(missing) of \(moves.count) have no match."
         )
     }
@@ -129,7 +168,7 @@ enum Analysis {
         let question = "Do light tags land within 10 cm?"
         let spreads = tagSpreads(c.tags)
         guard let worst = spreads.values.max() else {
-            return Finding(question: question, verdict: .untested, detail: "Tag the same light twice, from different places.")
+            return Finding(question: question, verdict: .untested, detail: "Tag a light, then use Check again on it from a different place.")
         }
         let list = spreads.sorted { $0.key < $1.key }.map { "\($0.key): \(cm($0.value))" }.joined(separator: ", ")
         return Finding(question: question, verdict: worst <= tagLimit ? .pass : .fail, detail: "Distance between repeat tags: \(list).")

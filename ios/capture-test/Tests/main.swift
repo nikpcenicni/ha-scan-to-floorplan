@@ -49,6 +49,25 @@ check(Analysis.merge(capture).verdict == .fail, "a failed merge fails")
 capture.tags = [tag("a", 0), tag("a", 0.2)]
 check(Analysis.tags(capture).verdict == .fail, "tags 20 cm apart fail")
 
+func placed(_ x: Float, _ z: Float, turn degrees: Float = 0) -> [Float] {
+    let a = degrees * .pi / 180
+    return [cos(a), 0, -sin(a), 0, 0, 1, 0, 0, sin(a), 0, cos(a), 0, x, 0, z, 1]
+}
+var home = Capture()
+home.rooms = Array(repeating: RoomStats(), count: 2)
+home.roomWalls = square + square.map { Wall(room: 1, start: $0.start, end: $0.end) }
+home.mergedWalls = square.map { Wall(room: 0, start: $0.start + [3.2, 0], end: $0.end + [3.2, 0]) } + square
+check(Analysis.merge(home).verdict == .untested, "merging can't be judged without the rooms' zero points")
+home.rooms[0].toFinal = placed(3.2, 0)
+home.rooms[1].toFinal = placed(0, 0)
+check(Analysis.merge(home).verdict == .pass, "a change of zero point is not a merge error")
+home.rooms[0].toFinal = placed(3.2, 0.3)
+check(near(home.alignedWalls[0].start.y, 0.3), "a room's walls move with its zero point")
+home.rooms[0].toFinal = placed(20, 0)
+check(Analysis.merge(home).verdict == .fail, "many unmatched walls fail, even if the rest are close")
+home.rooms[0].toFinal = placed(0, 0, turn: 90)
+check(near(home.alignedWalls[0].end.x, 0) && near(abs(home.alignedWalls[0].end.y), 4), "a room's walls turn with it")
+
 let copy = try JSONDecoder().decode(Capture.self, from: JSONEncoder().encode(capture))
 check(copy.tags.count == 2 && copy.rooms.count == 3, "a capture survives saving")
 

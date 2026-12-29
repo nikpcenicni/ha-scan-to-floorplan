@@ -3,7 +3,7 @@
 Scan a home with an iPhone, tag its lights, and get a detailed Home Assistant (HA)
 dashboard floor plan in which each light glows with its real state, brightness and colour.
 
-Status: main decisions agreed (section 10). Phase 0a, the lighting demo, is built and awaiting a check on real tablets. Phase 0b, the capture test, is built and awaiting a run on a LiDAR device. Items marked **[verify]** have not been
+Status: main decisions agreed (section 10). Phase 0a, the lighting demo, is built and awaiting a check on real tablets. Phase 0b, the capture test, has shown that scanning, frames and merging work; light tagging and sharper photos need a second run. Items marked **[verify]** have not been
 confirmed against documentation or a device.
 
 ## 1. Recommendation in brief
@@ -78,9 +78,19 @@ cheaper than this project.
   storey** and align storeys ourselves, using the staircase or two matching points.
 - **Merging loses identity:** developers report that merging assigns new IDs and drops custom
   attributes. Store light tags and photos by *world position*, never by RoomPlan ID.
+- **Each room starts at a new zero point.** Seen in the capture test: starting the next room moved
+  the origin to the phone, even with one continuous session. Anchor each room and each tag, and read
+  the anchors again before saving. Raw positions from earlier rooms are wrong by metres. Merged walls
+  follow the anchors: 1.8 cm typical difference and 6.9 cm at most, over three rooms.
 - **Photos:** save sharp frames with camera pose and intrinsics. Apple supports passing in your own
-  `ARSession` and mentions high-quality image capture, but reading frames *during* a scan needs a
-  device test **[verify]**. Fallback: a separate photo pass in the same session.
+  `ARSession` and mentions high-quality image capture. Reading frames during a scan works: 51 a
+  second or more on an iPhone 17 Pro. Sharper photos during a scan still need a device test
+  **[verify]**. Fallback: a separate photo pass in the same session.
+- **Only RoomPlan's view may draw from the session while scanning.** The first build also had a
+  second AR view on it and showed no camera picture. It worked once that view was gone and scanning
+  waited for the scan view to be laid out; which of the two mattered was not tested.
+- **Heat:** the phone reached "serious", the second-highest level, in a three-room scan. Longer homes
+  need pauses and lighter photo work.
 - **Video:** treat it as a source of sharp stills. Raw video adds storage and privacy cost for
   little gain.
 - Save after every room, so a crash loses at most one.
@@ -283,4 +293,5 @@ Cloud accounts, live camera feeds in the scene, people tracking, Gaussian splats
 Open the demo on a low-end Android tablet and an iPad, run its tablet check, and decide whether the
 look is worth continuing.
 
-Run the [capture test](../ios/capture-test/README.md) in three connected rooms and share its report.
+Run the [capture test](../ios/capture-test/README.md) again, tagging one light twice, to settle tagging and
+sharper photos.

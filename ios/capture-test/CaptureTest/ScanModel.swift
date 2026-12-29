@@ -24,6 +24,8 @@ final class ScanModel: NSObject, ObservableObject {
     private let photos: PhotoSaver
     private var rooms: [CapturedRoom] = []
     private var anchors: [UUID: ARAnchor] = [:]
+    private var roomAnchors: [Int: ARAnchor] = [:]
+    private var sharpPhotoTaken = false
     private var timer: Timer?
     private var roomStarted = Date()
     private var lastFrame: TimeInterval = 0
@@ -47,6 +49,7 @@ final class ScanModel: NSObject, ObservableObject {
     func startRoom() {
         capture.rooms.append(RoomStats())
         roomStarted = Date()
+        sharpPhotoTaken = false
         message = nil
         phase = .scanning
         UIApplication.shared.isIdleTimerDisabled = true
@@ -67,10 +70,11 @@ final class ScanModel: NSObject, ObservableObject {
 
     func finishAll() async {
         phase = .merging
-        for index in capture.tags.indices {
-            let id = anchors[capture.tags[index].id]?.identifier
-            if let anchor = session.currentFrame?.anchors.first(where: { $0.identifier == id }) {
-                capture.tags[index].finalPosition = anchor.transform.position
+        if let frame = session.currentFrame {
+            updateTags(frame)
+            for (room, anchor) in roomAnchors {
+                guard let now = frame.anchors.first(where: { $0.identifier == anchor.identifier }) else { continue }
+                capture.rooms[room].toFinal = (now.transform * anchor.transform.inverse).columnList
             }
         }
         await saveMap()
@@ -103,13 +107,19 @@ final class ScanModel: NSObject, ObservableObject {
     private func poll() {
         guard let frame = session.currentFrame, frame.timestamp != lastFrame else { return }
         lastFrame = frame.timestamp
-        if frame.timestamp - lastPathPoint > 0.25 {
+        // For a moment after a room starts, frames can still use the previous room's zero point.
+        let settled = phase != .scanning || Date().timeIntervalSince(roomStarted) > 1
+        if settled, frame.timestamp - lastPathPoint > 0.25 {
             lastPathPoint = frame.timestamp
             let p = frame.camera.transform.position
             capture.path.append([p.x, p.z])
+            capture.pathRooms = (capture.pathRooms ?? []) + [room]
             noteTemperature()
         }
-        if phase == .between { aimView.show(frame, tags: capture.tags.map(\.position)) }
+        if phase == .between {
+            updateTags(frame)
+            aimView.show(frame, tags: capture.tags.map(\.best))
+        }
         guard phase == .scanning else { return }
         if capture.rooms[room].frames % 300 == 0 {
             log.notice("Frame \(self.capture.rooms[self.room].frames), tracking \(String(describing: frame.camera.trackingState))")
@@ -118,10 +128,13 @@ final class ScanModel: NSObject, ObservableObject {
         capture.rooms[room].seconds = Date().timeIntervalSince(roomStarted)
         if case .normal = frame.camera.trackingState { capture.rooms[room].goodTracking += 1 }
         liveFrames = Int(capture.rooms[room].framesPerSecond.rounded())
-        if photos.wants(frame) { store(frame, highResolution: false) }
+        if settled, photos.wants(frame) { store(frame, highResolution: false) }
+        // One per room without being asked, so the question always gets an answer.
+        if !sharpPhotoTaken, capture.rooms[room].seconds > 10 { takeSharpPhoto() }
     }
 
     func takeSharpPhoto() {
+        sharpPhotoTaken = true
         capture.highResolutionAttempts += 1
         session.captureHighResolutionFrame { [weak self] frame, error in
             Task { @MainActor in
@@ -147,12 +160,28 @@ final class ScanModel: NSObject, ObservableObject {
 
     // MARK: Lights
 
-    /// Marks whatever is in the middle of the screen.
-    func tag(_ name: String) {
+    var lightNames: [String] {
+        capture.tags.map(\.name).reduce(into: []) { names, name in if !names.contains(name) { names.append(name) } }
+    }
+
+    /// Anchors follow ARKit's corrections and RoomPlan's changes of zero point. Raw positions don't.
+    private func updateTags(_ frame: ARFrame) {
+        let now = Dictionary(frame.anchors.map { ($0.identifier, $0.transform.position) }) { first, _ in first }
+        for index in capture.tags.indices {
+            if let id = anchors[capture.tags[index].id]?.identifier, let position = now[id], position != capture.tags[index].finalPosition {
+                capture.tags[index].finalPosition = position
+            }
+        }
+    }
+
+    /// Marks whatever is in the middle of the screen: a new light, or another try at an earlier one.
+    func tag(again earlier: String? = nil) {
+        let name = earlier ?? "Light \(lightNames.count + 1)"
         guard let frame = session.currentFrame, let hit = aim(frame) else {
             message = "Couldn't measure that. Move closer, or aim at the edge of the fitting."
             return
         }
+        updateTags(frame)
         let camera = frame.camera.transform.position
         let tag = Tag(name: name, room: room, method: hit.method, distance: simd_distance(camera, hit.point), position: hit.point)
         var place = matrix_identity_float4x4
@@ -214,6 +243,11 @@ final class ScanModel: NSObject, ObservableObject {
             capture.rooms[room].error = String(describing: error)
         }
         guard !stopped else { return }
+        if let frame = session.currentFrame {
+            let anchor = ARAnchor(name: "Room \(room + 1)", transform: frame.camera.transform)
+            session.add(anchor: anchor)
+            roomAnchors[room] = anchor
+        }
         enableDepth()
         // After every room, so that a crash costs one room at most.
         saveCapture()
