@@ -32,12 +32,12 @@ the layers are stored on the model's surfaces, so it can be turned without rende
 
 ## Render the sample again
 
-Needs Python 3.13, the version Blender's package is built for. About 15 minutes on four CPU cores.
+Needs Python 3.13, the version Blender's package is built for. About 20 minutes on four CPU cores.
 
 ```sh
 python3.13 -m venv .venv
 .venv/bin/pip install -r tools/bake/requirements.txt
-.venv/bin/python tools/bake/bake.py schema/samples/two-room.json card/demo/home --view orbit --samples 160
+.venv/bin/python tools/bake/bake.py schema/samples/two-room.json card/demo/home --view orbit --samples 128
 .venv/bin/python tools/bake/bake.py schema/samples/two-room.json card/demo/home --view angled --samples 96 --width 1400
 ```
 
