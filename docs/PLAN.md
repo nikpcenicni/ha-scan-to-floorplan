@@ -3,7 +3,7 @@
 Scan a home with an iPhone, tag its lights, and get a detailed Home Assistant (HA)
 dashboard floor plan in which each light glows with its real state, brightness and colour.
 
-Status: main decisions agreed (section 10). Phase 0a, the lighting demo, is built and awaiting a check on real tablets. Items marked **[verify]** have not been
+Status: main decisions agreed (section 10). Phase 0a, the lighting demo, is built and awaiting a check on real tablets. Phase 0b, the capture test, is built and awaiting a run on a LiDAR device. Items marked **[verify]** have not been
 confirmed against documentation or a device.
 
 ## 1. Recommendation in brief
@@ -281,4 +281,6 @@ Cloud accounts, live camera feeds in the scene, people tracking, Gaussian splats
 ## 11. Next step
 
 Open the demo on a low-end Android tablet and an iPad, run its tablet check, and decide whether the
-look is worth continuing. Then Phase 0b, the capture test, on the Mac and a LiDAR iPhone.
+look is worth continuing.
+
+Run the [capture test](../ios/capture-test/README.md) in three connected rooms and share its report.

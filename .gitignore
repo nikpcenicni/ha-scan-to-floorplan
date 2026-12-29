@@ -4,3 +4,5 @@ __pycache__/
 .venv/
 *.exr
 .DS_Store
+xcuserdata/
+/ios/*/build/

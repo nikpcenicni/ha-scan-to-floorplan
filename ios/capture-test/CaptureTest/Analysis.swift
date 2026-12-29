@@ -1,0 +1,196 @@
+/// Turns a capture into answers. No ARKit or RoomPlan here, so it can be tested on a Mac.
+import Foundation
+import simd
+
+struct Wall: Codable {
+    var room: Int
+    var start: SIMD2<Float>
+    var end: SIMD2<Float>
+
+    var center: SIMD2<Float> { (start + end) / 2 }
+    var length: Float { simd_distance(start, end) }
+    var direction: SIMD2<Float> { length > 0 ? (end - start) / length : [1, 0] }
+}
+
+/// One aim at a light. Aiming twice at the same light, from different places, shows the error.
+struct Tag: Codable, Identifiable {
+    var id = UUID()
+    var name: String
+    var room: Int
+    var method: String
+    var distance: Float
+    var position: SIMD3<Float>
+    /// Where ARKit thinks the same point is by the end, after correcting its own drift.
+    var finalPosition: SIMD3<Float>?
+
+    var best: SIMD3<Float> { finalPosition ?? position }
+}
+
+struct Photo: Codable {
+    var file: String
+    var room: Int
+    var time: Double
+    /// Camera to world, and pinhole intrinsics in pixels. Both column by column.
+    var transform: [Float]
+    var intrinsics: [Float]
+    var width: Int
+    var height: Int
+    var exposure: Double
+    var lux: Double?
+    var highResolution: Bool
+}
+
+struct RoomStats: Codable {
+    var seconds = 0.0
+    var frames = 0
+    var goodTracking = 0
+    var error: String?
+    var mapBytes: Int?
+
+    var framesPerSecond: Double { seconds > 0 ? Double(frames) / seconds : 0 }
+}
+
+struct Capture: Codable {
+    var device = ""
+    var system = ""
+    var rooms: [RoomStats] = []
+    var roomWalls: [Wall] = []
+    var mergedWalls: [Wall] = []
+    var mergeError: String?
+    var tags: [Tag] = []
+    var photos: [Photo] = []
+    var highResolutionAttempts = 0
+    var highResolutionError: String?
+    var hottest = "nominal"
+    var path: [SIMD2<Float>] = []
+}
+
+enum Verdict: String, Codable { case pass, fail, untested }
+
+struct Finding: Codable, Identifiable {
+    var question: String
+    var verdict: Verdict
+    var detail: String
+    var id: String { question }
+}
+
+enum Analysis {
+    static let tagLimit: Float = 0.10
+    static let mergeLimit: Float = 0.10
+
+    static func findings(_ c: Capture) -> [Finding] {
+        [frames(c), rooms(c), merge(c), tags(c), highResolution(c)]
+    }
+
+    static func frames(_ c: Capture) -> Finding {
+        let question = "Do camera frames arrive during a scan?"
+        guard !c.rooms.isEmpty else { return Finding(question: question, verdict: .untested, detail: "No rooms scanned.") }
+        let slowest = c.rooms.map(\.framesPerSecond).min() ?? 0
+        let saved = c.photos.filter { !$0.highResolution }.count
+        return Finding(
+            question: question,
+            verdict: slowest >= 10 && saved > 0 ? .pass : .fail,
+            detail: "At least \(number(slowest, 0)) frames a second in every room. \(saved) photos saved with position."
+        )
+    }
+
+    static func rooms(_ c: Capture) -> Finding {
+        let question = "Do three rooms share one position?"
+        let scanned = c.rooms.count
+        let failed = c.rooms.compactMap(\.error)
+        let total = c.rooms.map(\.frames).reduce(0, +)
+        let good = total > 0 ? 100 * Double(c.rooms.map(\.goodTracking).reduce(0, +)) / Double(total) : 0
+        var detail = "\(scanned) of 3 rooms. Tracking was good \(number(good, 0))% of the time."
+        if let turn = largestTurn(c.roomWalls) { detail += " Rooms are turned up to \(number(Double(turn), 1))° against each other." }
+        if !failed.isEmpty { detail += " Errors: " + failed.joined(separator: "; ") }
+        let verdict: Verdict = !failed.isEmpty ? .fail : scanned >= 3 ? .pass : .untested
+        return Finding(question: question, verdict: verdict, detail: detail + " Check the drawing: walls should line up.")
+    }
+
+    static func merge(_ c: Capture) -> Finding {
+        let question = "Does merging keep rooms in place?"
+        if let error = c.mergeError { return Finding(question: question, verdict: .fail, detail: "Merging failed: \(error)") }
+        let moves = displacements(from: c.roomWalls, to: c.mergedWalls)
+        guard c.rooms.count > 1, !moves.isEmpty else {
+            return Finding(question: question, verdict: .untested, detail: "Needs at least two rooms.")
+        }
+        let found = moves.compactMap { $0 }.sorted()
+        let missing = moves.count - found.count
+        guard !found.isEmpty else { return Finding(question: question, verdict: .fail, detail: "No wall could be matched after merging.") }
+        let median = found[found.count / 2]
+        return Finding(
+            question: question,
+            verdict: median <= mergeLimit ? .pass : .fail,
+            detail: "Walls moved \(cm(median)) typically, \(cm(found.last!)) at most. \(missing) of \(moves.count) have no match."
+        )
+    }
+
+    static func tags(_ c: Capture) -> Finding {
+        let question = "Do light tags land within 10 cm?"
+        let spreads = tagSpreads(c.tags)
+        guard let worst = spreads.values.max() else {
+            return Finding(question: question, verdict: .untested, detail: "Tag the same light twice, from different places.")
+        }
+        let list = spreads.sorted { $0.key < $1.key }.map { "\($0.key): \(cm($0.value))" }.joined(separator: ", ")
+        return Finding(question: question, verdict: worst <= tagLimit ? .pass : .fail, detail: "Distance between repeat tags: \(list).")
+    }
+
+    static func highResolution(_ c: Capture) -> Finding {
+        let question = "Can sharper photos be taken mid-scan?"
+        guard c.highResolutionAttempts > 0 else { return Finding(question: question, verdict: .untested, detail: "Press Photo during a scan.") }
+        let taken = c.photos.filter(\.highResolution)
+        let size = taken.first.map { " at \($0.width) × \($0.height)" } ?? ""
+        let error = c.highResolutionError.map { " Last error: \($0)" } ?? ""
+        return Finding(
+            question: question,
+            verdict: taken.count == c.highResolutionAttempts ? .pass : .fail,
+            detail: "\(taken.count) of \(c.highResolutionAttempts) worked\(size).\(error)"
+        )
+    }
+
+    /// The largest distance between any two tags with the same name, for names used more than once.
+    static func tagSpreads(_ tags: [Tag]) -> [String: Float] {
+        Dictionary(grouping: tags, by: \.name).filter { $0.value.count > 1 }.mapValues { group in
+            group.flatMap { a in group.map { simd_distance(a.best, $0.best) } }.max() ?? 0
+        }
+    }
+
+    /// How far each wall is from the nearest merged wall that runs alongside it. Nil if there is none.
+    /// Merging gives walls new identifiers, so they have to be matched by position.
+    static func displacements(from walls: [Wall], to merged: [Wall]) -> [Float?] {
+        walls.map { wall in
+            merged.compactMap { other -> Float? in
+                guard abs(simd_dot(wall.direction, other.direction)) > 0.985 else { return nil }
+                let offset = wall.center - other.center
+                guard abs(simd_dot(offset, other.direction)) <= other.length / 2 + 0.3 else { return nil }
+                let across = SIMD2(-other.direction.y, other.direction.x)
+                let distance = abs(simd_dot(offset, across))
+                return distance < 0.75 ? distance : nil
+            }.min()
+        }
+    }
+
+    /// Compares the directions rooms' walls run in, ignoring right angles. Assumes square corners.
+    static func largestTurn(_ walls: [Wall]) -> Float? {
+        let angles = Dictionary(grouping: walls, by: \.room).values.map { room -> Float in
+            // Angles repeat every 90°, so average them on a circle, with longer walls counting more.
+            let sum = room.reduce(SIMD2<Float>.zero) { total, wall in
+                let angle = 4 * atan2(wall.direction.y, wall.direction.x)
+                return total + wall.length * SIMD2(cos(angle), sin(angle))
+            }
+            return atan2(sum.y, sum.x) / 4
+        }
+        guard angles.count > 1 else { return nil }
+        let quarter = Float.pi / 2
+        let turns = angles.flatMap { a in angles.map { abs(remainder(a - $0, quarter)) } }
+        return turns.max().map { $0 * 180 / .pi }
+    }
+
+    static func cm(_ metres: Float) -> String { "\(number(Double(metres) * 100, 1)) cm" }
+    static func number(_ value: Double, _ places: Int) -> String { String(format: "%.\(places)f", value) }
+
+    static func text(_ c: Capture) -> String {
+        let head = "Capture test on \(c.device), iOS \(c.system). Hottest state: \(c.hottest).\n"
+        return head + findings(c).map { "\n[\($0.verdict.rawValue.uppercased())] \($0.question)\n\($0.detail)\n" }.joined()
+    }
+}

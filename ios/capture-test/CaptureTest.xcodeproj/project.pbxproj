@@ -1,0 +1,70 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		A00000000000000000000001 /* CaptureTest.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CaptureTest.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000000000000000000002 /* CaptureTest */ = {isa = PBXFileSystemSynchronizedRootGroup; path = CaptureTest; sourceTree = "<group>"; };
+		A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000002, A00000000000000000000004); sourceTree = "<group>"; };
+		A00000000000000000000004 /* Products */ = {isa = PBXGroup; children = (A00000000000000000000001); name = Products; sourceTree = "<group>"; };
+		A00000000000000000000005 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A00000000000000000000006 /* CaptureTest */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A00000000000000000000009;
+			buildPhases = (A00000000000000000000005);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A00000000000000000000002);
+			name = CaptureTest;
+			productName = CaptureTest;
+			productReference = A00000000000000000000001;
+			productType = "com.apple.product-type.application";
+		};
+		A00000000000000000000007 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2630; };
+			buildConfigurationList = A00000000000000000000008;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = A00000000000000000000003;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A00000000000000000000004;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A00000000000000000000006);
+		};
+		A00000000000000000000008 = {isa = XCConfigurationList; buildConfigurations = (A0000000000000000000000A, A0000000000000000000000B); defaultConfigurationName = Release; };
+		A00000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (A0000000000000000000000C, A0000000000000000000000D); defaultConfigurationName = Release; };
+		A0000000000000000000000A /* Debug */ = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+			SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; ONLY_ACTIVE_ARCH = YES; ENABLE_TESTABILITY = YES;
+			SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf;
+		}; };
+		A0000000000000000000000B /* Release */ = {isa = XCBuildConfiguration; name = Release; buildSettings = {
+			SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_COMPILATION_MODE = wholemodule; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+		}; };
+		A0000000000000000000000C /* Debug */ = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+			CODE_SIGN_STYLE = Automatic; PRODUCT_BUNDLE_IDENTIFIER = io.github.nikpcenicni.capturetest; PRODUCT_NAME = CaptureTest;
+			SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1;
+			GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = "Capture test";
+			INFOPLIST_KEY_NSCameraUsageDescription = "Scans your rooms and takes photos of them, which stay on this device.";
+			INFOPLIST_KEY_UIFileSharingEnabled = YES; INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+			INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+			INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+			INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+		}; };
+		A0000000000000000000000D /* Release */ = {isa = XCBuildConfiguration; name = Release; buildSettings = {
+			CODE_SIGN_STYLE = Automatic; PRODUCT_BUNDLE_IDENTIFIER = io.github.nikpcenicni.capturetest; PRODUCT_NAME = CaptureTest;
+			SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1;
+			GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = "Capture test";
+			INFOPLIST_KEY_NSCameraUsageDescription = "Scans your rooms and takes photos of them, which stay on this device.";
+			INFOPLIST_KEY_UIFileSharingEnabled = YES; INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+			INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+			INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+			INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+		}; };
+	};
+	rootObject = A00000000000000000000007 /* Project object */;
+}

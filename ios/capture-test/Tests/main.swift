@@ -1,0 +1,56 @@
+/// Checks the measuring code on a Mac:
+///     swiftc CaptureTest/Analysis.swift Tests/main.swift -o /tmp/analysis-tests && /tmp/analysis-tests
+import Foundation
+import simd
+
+var failures = 0
+func check(_ condition: Bool, _ message: String) {
+    if !condition { failures += 1 }
+    print(condition ? "ok   " : "FAIL ", message)
+}
+func near(_ a: Float?, _ b: Float, _ tolerance: Float = 0.001) -> Bool { a.map { abs($0 - b) <= tolerance } ?? false }
+func wall(_ room: Int, _ x0: Float, _ y0: Float, _ x1: Float, _ y1: Float) -> Wall { Wall(room: room, start: [x0, y0], end: [x1, y1]) }
+func tag(_ name: String, _ x: Float, final: Float? = nil) -> Tag {
+    Tag(name: name, room: 0, method: "depth", distance: 1, position: [x, 2, 0], finalPosition: final.map { [$0, 2, 0] })
+}
+
+let square = [wall(0, 0, 0, 4, 0), wall(0, 4, 0, 4, 3), wall(0, 4, 3, 0, 3), wall(0, 0, 3, 0, 0)]
+func turned(_ walls: [Wall], by degrees: Float, room: Int) -> [Wall] {
+    let a = degrees * .pi / 180
+    let r = { (p: SIMD2<Float>) in SIMD2(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)) }
+    return walls.map { Wall(room: room, start: r($0.start), end: r($0.end)) }
+}
+
+check(Analysis.displacements(from: square, to: square).allSatisfy { near($0, 0) }, "unmoved walls have not moved")
+let shifted = square.map { Wall(room: 0, start: $0.start + [0.05, 0], end: $0.end + [0.05, 0]) }
+check(near(Analysis.displacements(from: square, to: shifted).compactMap { $0 }.max(), 0.05), "a 5 cm shift is measured as 5 cm")
+check(near(Analysis.displacements(from: [square[0]], to: [wall(0, 4, 0, 0, 0)])[0], 0), "a wall drawn the other way round still matches")
+check(Analysis.displacements(from: [square[0]], to: [square[1]])[0] == nil, "a wall at right angles is no match")
+check(Analysis.displacements(from: [square[0]], to: [wall(0, 10, 0, 14, 0)])[0] == nil, "a wall further along the same line is no match")
+
+check(Analysis.largestTurn(square) == nil, "one room has nothing to compare with")
+check(near(Analysis.largestTurn(square + turned(square, by: 3, room: 1)), 3, 0.01), "a 3 degree turn is found")
+check(near(Analysis.largestTurn(square + turned(square, by: 90, room: 1)), 0, 0.01), "a right angle is not a turn")
+check(near(Analysis.largestTurn(turned(square, by: 44, room: 0) + turned(square, by: 46, room: 1)), 2, 0.01), "turns are found either side of 45 degrees")
+
+check(Analysis.tagSpreads([tag("a", 0), tag("b", 5)]).isEmpty, "single tags have no spread")
+check(near(Analysis.tagSpreads([tag("a", 0), tag("a", 0.08), tag("a", 0.03)])["a"], 0.08), "spread is the widest gap")
+check(near(Analysis.tagSpreads([tag("a", 0, final: 0.05), tag("a", 0.06)])["a"], 0.01), "corrected positions are used")
+
+var capture = Capture()
+check(Analysis.findings(capture).allSatisfy { $0.verdict == .untested }, "an empty capture proves nothing")
+capture.rooms = Array(repeating: RoomStats(seconds: 10, frames: 300, goodTracking: 290), count: 3)
+check(Analysis.frames(capture).verdict == .fail, "frames without saved photos fail")
+check(Analysis.rooms(capture).verdict == .pass, "three rooms pass")
+capture.rooms[1].error = "too hot"
+check(Analysis.rooms(capture).verdict == .fail, "a room that ended in an error fails")
+capture.mergeError = "too big"
+check(Analysis.merge(capture).verdict == .fail, "a failed merge fails")
+capture.tags = [tag("a", 0), tag("a", 0.2)]
+check(Analysis.tags(capture).verdict == .fail, "tags 20 cm apart fail")
+
+let copy = try JSONDecoder().decode(Capture.self, from: JSONEncoder().encode(capture))
+check(copy.tags.count == 2 && copy.rooms.count == 3, "a capture survives saving")
+
+print(failures == 0 ? "All passed" : "\(failures) failed")
+exit(failures == 0 ? 0 : 1)

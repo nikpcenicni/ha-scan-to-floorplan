@@ -2,8 +2,8 @@
 
 Scan a home with an iPhone and turn it into a Home Assistant floor plan with live lighting.
 
-Early days: there is a [plan](docs/PLAN.md) and a lighting demo with a made-up home. Nothing scans
-yet, and the card has not been tried inside Home Assistant.
+Early days: there is a [plan](docs/PLAN.md) and a lighting demo with a made-up home. A test app
+for the scanning side is ready to try on a device. The card has not been tried inside Home Assistant.
 
 ## Try the demo
 
@@ -29,6 +29,7 @@ the layers are stored on the model's surfaces, so it can be turned without rende
 | `schema/` | The scene format and a sample home |
 | `tools/bake/` | Blender renderer: scene in, layers out |
 | `card/` | Dashboard card (`scan-floorplan-card`) and demo |
+| `ios/capture-test/` | [Test app](ios/capture-test/README.md) for scanning with an iPhone or iPad |
 
 ## Render the sample again
 
