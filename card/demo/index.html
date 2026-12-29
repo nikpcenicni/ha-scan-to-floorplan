@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scan floor plan lighting demo</title>
+<meta name="claude:search" content="An interactive 3D cutaway of a sample two-room home, a living room and a kitchen. Drag to turn it, tap lights to switch them, and use sliders for brightness, colour and time of day. Includes a speed test for wall tablets. A smart home floor plan dashboard prototype.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { color-scheme: dark; --bg: #1d2f35; --panel: #263c43; --ink: #eef3f2; --soft: #b5c6c8; --accent: #ef8462; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, Roboto, sans-serif; }
+main { max-width: 1500px; margin: 0 auto; padding: 16px; display: grid; gap: 16px 24px; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: baseline; }
+h1 { font-size: 26px; line-height: 1.15; margin: 0; }
+h2 { font-size: 17px; margin: 0 0 8px; }
+p { margin: 0; color: var(--soft); }
+scan-floorplan-card { --ha-card-background: #15242a; --primary-color: var(--accent); }
+.scenes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--panel); color: inherit; font: inherit; cursor: pointer; }
+button:hover { background: #31505a; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+aside { display: grid; gap: 18px; }
+.light { padding: 10px 0; border-top: 1px solid #35525b; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+label { display: block; }
+input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--accent); }
+input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--accent); }
+.name { display: flex; align-items: center; gap: 10px; min-height: 44px; flex: 1; }
+.colors { display: flex; gap: 2px; }
+.colors button { width: 44px; padding: 0; background: none; display: grid; place-items: center; }
+.colors span { width: 24px; height: 24px; border-radius: 50%; background: var(--c); border: 2px solid transparent; box-shadow: 0 0 0 1px #0006; }
+.colors [aria-pressed=true] span { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+output { display: block; color: var(--soft); margin-top: 8px; white-space: pre-line; }
+@media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Lighting demo</h1>
+    <p>Drag to turn, pinch to zoom. Tap a light to switch it. A made-up home, not a scan.</p>
+  </header>
+  <section>
+    <scan-floorplan-card></scan-floorplan-card>
+    <div class="scenes" id="scenes"></div>
+  </section>
+  <aside>
+    <label for="sun"><span id="sun-label">Time of day: night</span><input id="sun" type="range" min="-10" max="20" step="0.5" value="-10"></label>
+    <section><h2>Lights</h2><div id="lights"></div></section>
+    <section>
+      <h2>Tablet check</h2>
+      <p>Measures this device with these five lights, then with 30.</p>
+      <button id="check" type="button" style="margin-top:8px">Run check</button>
+      <output id="result" aria-live="polite"></output>
+    </section>
+  </aside>
+</main>
+<script src="scan-floorplan-card.js"></script>
+<script src="demo.js"></script>
+</body>
+</html>
