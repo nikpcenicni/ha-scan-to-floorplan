@@ -15,12 +15,16 @@ import time
 import bmesh
 import bpy
 import numpy as np
+from bpy_extras.mesh_utils import mesh_linked_uv_islands
+from PIL import Image
 
 from build import Fixture, HomeBuilder, Parts, _inside, _solid_pieces, to_blender
 from denoise import denoise_lightmap
 from output import linear_to_srgb
 from studio import DAY, NIGHT, Studio
-from PIL import Image
+
+# Smallest side of a texture island, in metres: about 5 lightmap pixels in the sample home.
+MIN_ISLAND = 0.1
 
 
 class OrbitBuilder(HomeBuilder):
@@ -106,8 +110,9 @@ class OrbitBuilder(HomeBuilder):
                     # Starts behind the top of the skirting, to leave no dark strip above it.
                     base = 0.074 if y0 == 0 else y0
                     p.box(((s0 + s1) / 2, (base + min(y1, split)) / 2, 0), (s1 - s0, min(y1, split) - base, t), mat, 0)
-                if y0 == 0:
-                    p.box(((s0 + s1) / 2, 0.04, 0), (s1 - s0, 0.08, t + 0.024), self.trim, 0.003)
+                for side in (1, -1):
+                    if y0 == 0 and side not in outside:
+                        p.box(((s0 + s1) / 2, 0.04, side * (t / 2 + 0.006)), (s1 - s0, 0.08, 0.012), self.trim, 0)
             for o in openings:
                 if o["sill"] == 0 and o["type"] == "door":
                     p.box((o["offset"] + o["width"] / 2, -0.046, 0), (o["width"], 0.1, t), self.trim, 0)
@@ -117,10 +122,10 @@ class OrbitBuilder(HomeBuilder):
                     base = max(y0, split)
                     p.box(((s0 + s1) / 2, (base + y1) / 2, 0), (s1 - s0, y1 - base, t), mat, 0)
 
-        with self.group(flat="cap"):
+        with self.group(flat="cap", unless=wid):
             for s0, s1, y0, y1 in pieces:
                 if y0 < split <= y1:
-                    p.box(((s0 + s1) / 2, split + 0.001, 0), (s1 - s0, 0.002, t + 0.032), self.cap, 0)
+                    p.box(((s0 + s1) / 2, split + 0.001, 0), (s1 - s0, 0.002, t + 0.04), self.cap, 0)
         with self.group(flat="cap", wall=wid):
             for s0, s1, y0, y1 in pieces:
                 if y1 == height:
@@ -131,11 +136,11 @@ class OrbitBuilder(HomeBuilder):
         for at, joint in ((reach[0] + 0.001, joints[0]), (length - reach[1] - 0.001, joints[1])):
             for other in joint:
                 with self.group(flat="cap", wall=other["id"], unless=wid):
-                    self._cross_section(p, at, split, height, t)
+                    self._cross_section(p, at, split, height, t + 0.04)
 
         for side in outside:
             with self.group(flat="edge"):
-                self._outside(p, side * (t / 2 + 0.014), start, stop, split, openings)
+                self._outside(p, side * (t / 2 + 0.018), start, stop, split, openings)
             with self.group(flat="edge", wall=wid):
                 for s0, s1, y0, y1 in pieces:
                     if y1 > split:
@@ -145,7 +150,7 @@ class OrbitBuilder(HomeBuilder):
             self._opening_3d(p, o, t, split, wid)
 
     def _outside(self, p, z, start, stop, top, openings):
-        for s0, s1, y0, y1 in _solid_pieces(start - 0.016, stop + 0.016, top, [o for o in openings if o["sill"] < top]):
+        for s0, s1, y0, y1 in _solid_pieces(start - 0.02, stop + 0.02, top, [o for o in openings if o["sill"] < top]):
             y0 = -0.1 if y0 == 0 else y0
             p.box(((s0 + s1) / 2, (y0 + y1) / 2, z), (s1 - s0, y1 - y0, 0.004), self.edge, 0)
         for o in openings:
@@ -162,7 +167,7 @@ class OrbitBuilder(HomeBuilder):
             center = (x0 + 0.03, o["width"] / 2)
             with self.group():
                 p.box((center[0], (y0 + split) / 2 + 0.005, center[1]), (leaf[0], split - y0 - 0.01, leaf[1]), self.trim, 0)
-            with self.group(flat="cap"):
+            with self.group(flat="cap", unless=wid):
                 p.box((center[0], split + 0.001, center[1]), (leaf[0], 0.002, leaf[1]), self.cap, 0)
             with self.group(wall=wid):
                 p.box((center[0], (split + y1) / 2, center[1]), (leaf[0], y1 - split, leaf[1]), self.trim, 0)
@@ -339,6 +344,12 @@ def _pad(pixels, distance):
     Blender can do this, but only per mesh, where one mesh's padding overwrites another.
     """
     color, known = pixels[..., :3].copy(), pixels[..., 3] > 0.5
+    # Pixels on an edge are partly sampled from beyond it, which may be inside a wall.
+    inner = known.copy()
+    for axis in (0, 1):
+        for step in (-1, 1):
+            inner &= np.roll(known, step, axis)
+    known = inner
     color[~known] = 0
     for _ in range(distance):
         total, count = np.zeros_like(color), np.zeros(known.shape, np.float32)
@@ -398,7 +409,14 @@ def _unwrap(obj, weight):
     layer = mesh.uv_layers.active.uv
     flat = np.empty(len(layer) * 2, dtype=np.float32)
     layer.foreach_get("vector", flat)
-    layer.foreach_set("vector", flat * math.sqrt(area / max(uv_area, 1e-12)) * weight)
+    flat = flat.reshape(-1, 2) * math.sqrt(area / max(uv_area, 1e-12)) * weight
+    # Edges are trimmed by a pixel after baking, so anything narrower would vanish.
+    for island in mesh_linked_uv_islands(mesh):
+        loops = np.concatenate([mesh.polygons[i].loop_indices for i in island])
+        corner = flat[loops].min(axis=0)
+        extent = flat[loops].max(axis=0) - corner
+        flat[loops] = corner + (flat[loops] - corner) * np.maximum(1, MIN_ISLAND / np.maximum(extent, 1e-6))
+    layer.foreach_set("vector", flat.astype(np.float32).reshape(-1))
 
 
 def _corners(obj, mesh):
