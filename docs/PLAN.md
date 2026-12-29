@@ -3,7 +3,7 @@
 Scan a home with an iPhone, tag its lights, and get a detailed Home Assistant (HA)
 dashboard floor plan in which each light glows with its real state, brightness and colour.
 
-Status: draft for discussion. Nothing is built yet. Items marked **[verify]** have not been
+Status: main decisions agreed (section 10). Nothing is built yet. Items marked **[verify]** have not been
 confirmed against documentation or a device.
 
 ## 1. Recommendation in brief
@@ -45,7 +45,10 @@ cheaper than this project.
 4. **Tag lights in AR:** aim at a fixture, tap, choose the entity. "Blink it" toggles the real
    light to confirm. RoomPlan does not identify light fixtures, so this step is required.
 5. **Review:** fix walls, doors, room names and materials.
-6. **Render and publish:** the card appears in HA. Remapping an entity later needs no re-render.
+6. **Choose views:** angled cutaway, flat top-down, or both, for each storey.
+7. **Render and publish:** the card appears in HA. Remapping an entity later needs no re-render.
+8. **Come back later:** open a saved scan to add a view, change a material or move a light, then
+   re-render only what changed. No rescanning.
 
 ## 4. Architecture
 
@@ -112,7 +115,11 @@ pixel = tonemap( ambient(sun) + Σ on[i] × brightness[i] × colour[i] × layer[
 - **Fixture types:** ceiling, recessed spot, pendant, table/floor lamp, strip. Each has a preset
   beam shape and height.
 - **Trade-off:** the camera angle is fixed per rendered view, and moving a wall or light means
-  re-rendering. Start with one angled cutaway per storey; add top-down as a second view.
+  re-rendering (not rescanning; see 4.7).
+- **Views:** the angled cutaway comes first and the flat top-down later. A view is just a camera
+  preset plus cutaway rules in the scene data, so adding one doesn't change the renderer or the
+  card. Each view adds roughly one full set of layers in render time and storage. The card loads
+  only the view on screen, so extra views don't add GPU memory.
 
 ### 4.4 Where rendering runs
 
@@ -152,7 +159,38 @@ home.scene/
 - Defined by a JSON Schema with shared test fixtures for Swift, Python and TypeScript.
 - Entity mapping stays separate from the images, so renames never force a re-render.
 - `model.glb` leaves room for an optional real-time 3D view.
-- **Raw photos stay on the phone** and are never put in the package.
+- **Raw photos are never put in the package.** They live in the scan archive.
+- `manifest.json` lists whichever views exist, so a home can publish one, the other or both, and
+  the card offers a switch only when there is a choice.
+
+### 4.7 Scan archive and re-rendering
+
+The app keeps every scan as an editable project, separate from the published package:
+
+```
+home.scan/
+  capture/     untouched RoomPlan results, world maps, photos with camera poses
+  edits.json   corrections, materials, light tags, selected views
+  renders/     finished layers, each with a hash of the inputs it was made from
+```
+
+- **Captured data is never overwritten.** Edits are stored on top, so a better scene builder or
+  renderer can be run on old scans.
+- **Render only what changed**, by comparing input hashes:
+
+| Change | Re-rendered |
+|---|---|
+| Entity mapping, name | Nothing |
+| Add the top-down view | That view only |
+| Move or change one light | That light's layer in each selected view, plus others if its fixture is visible or casts shadows |
+| Wall, furniture or material | All layers for that storey |
+
+- Publishing one view leaves the other published view in place. If the geometry has changed since,
+  the app marks the older view as out of date and offers to re-render it.
+- The archive is versioned, and app updates must be able to open old ones.
+- It exists only on the phone by default, so the app needs **export and import** for backup, for
+  moving to a new phone, and for the Blender step in Phase 1. Exports contain interior photos, and
+  the app should say so.
 
 ## 5. Repository layout
 
@@ -171,10 +209,10 @@ Each phase ends with something to judge before continuing.
 
 | Phase | Build | Done when |
 |---|---|---|
-| **0a. Look** | Hand-made two-room scene, Blender bake, WebGL card | Five lights dim and change colour smoothly on your actual wall tablet, and you'd want it on your wall |
+| **0a. Look** | Hand-made two-room scene, Blender bake, WebGL card | Five lights dim and change colour smoothly on a low-end Android tablet and an iPad, and you'd want it on your wall |
 | **0b. Capture** | Throwaway iOS app: three rooms, merge, frames with poses, one tagged light | Rooms align, frames arrive during a scan, tag lands within ~10 cm |
-| **1. End to end** | Schema v1, real app with one storey, level 1 detail, AR tagging; Blender on a computer; integration and card | Your own floor is live in HA from a real scan, without hand-editing files |
-| **2. Phone only** | Metal renderer, one-tap publish, review and correction tools | Someone else completes it with no computer and no help |
+| **1. End to end** | Schema v1, real app with one storey, level 1 detail, AR tagging, scan archive with export; Blender on a computer, angled view; integration and card | Your own floor is live in HA from a real scan without hand-editing files, and can be re-rendered from the saved scan |
+| **2. Phone only** | Metal renderer, one-tap publish, review and correction tools, flat top-down view, view selection, partial re-render | Someone else completes it with no computer and no help, then adds the second view later without rescanning |
 | **3. Detail** | Matched materials, better furniture, multiple storeys, daylight that follows the sun | Visitors recognise the rooms |
 | **4. Release** | TestFlight, HACS listing, App Store, more entity types | Several homes of different shapes scan successfully |
 | **5. Android** | See below | — |
@@ -202,7 +240,8 @@ The schema, card and integration carry over unchanged. The capture app and rende
 | Drift or failed merges in larger homes | One structure per storey, saves per room, manual alignment |
 | RoomPlan errors: glass, mirrors, open-plan, odd walls | Correction tools are core scope, not polish |
 | Phone rendering too slow or hot | Preview quality first, resume support, computer fallback |
-| Wall tablet runs out of memory | Layer budget above; test on the weakest target device |
+| Wall tablet runs out of memory | Layer budget above; test on low-end Android (Chrome/WebView) and iPad (WebKit) from Phase 0a; card falls back to smaller layers |
+| Old scans stop opening after an update | Versioned archive; keep sample archives as regression tests |
 | Existing products close the gap | Check section 2 first; stay focused on browser output and open format |
 | Interior imagery leaks | Local only, authenticated serving, no cloud by default |
 
@@ -211,17 +250,19 @@ The schema, card and integration carry over unchanged. The capture app and rende
 Cloud accounts, live camera feeds in the scene, people tracking, Gaussian splats, free-orbit 3D,
 non-LiDAR iPhones.
 
-## 10. Decisions needed
+## 10. Decisions
 
-| Question | Assumed for now |
+| Question | Decision |
 |---|---|
-| Personal tool or public product? | Personal first, built so it can be released |
-| Open source? | Yes for schema, card and integration; app undecided |
-| Angled cutaway or flat top-down? | Angled first |
-| Which tablet or browser shows the dashboard? | Low-end Android tablet, as the worst case |
-| Do you have a LiDAR iPhone/iPad and a Mac with Xcode? | Yes; both are needed from Phase 0b |
+| Hardware | LiDAR device and a Mac with Xcode are available |
+| Audience | Own house first, with possible public release. Avoid anything specific to one home |
+| Views | Angled cutaway first, flat top-down later; user picks which to render |
+| Re-rendering | From a saved scan, at any time |
+| Dashboard devices | Low-end Android tablets and iPads |
+| Open source? | **Open.** Suggested: schema, card and integration open; app undecided. Needed before Phase 4 |
 
 ## 11. Next step
 
 Phase 0a: write schema v1, one sample home, the Blender bake script and a minimal card with a demo
-page that has sliders in place of a real HA connection.
+page that has sliders in place of a real HA connection. Angled view only, but with views as data from
+the start so that top-down needs no redesign.
